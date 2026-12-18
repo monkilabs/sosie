@@ -42,7 +42,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@sosie/core": "^0.6.0",
+    "@sosie/core": "0.6.0",
     "yaml": "^2.9.1"
   }
 }

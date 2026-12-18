@@ -44,6 +44,6 @@
   },
   "dependencies": {
     "@guanmingchiu/sqlparser-ts": "0.63.0",
-    "@sosie/core": "^0.6.0"
+    "@sosie/core": "0.6.0"
   }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Each `@sosie/*` package depends on the others at exactly its own version, not at a range from it. So
+  `@sosie/cli` at one version, which the plugin runs, installs Sosie's core and sources at that version only, each
+  published from the release's tag with provenance. Before, a later `@sosie/core` or source could install under it.
+- The plugin has a README of its own: the published package it runs, and what its hooks read and write.
+
 ## 0.6.0, 18 November 2026
 
 SQL Server, a source of its own, and the eighth package: `@sosie/sqlserver`, which `@sosie/cli` depends on. All

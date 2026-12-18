@@ -52,8 +52,9 @@ Later sources are packages of their own in the same scope. The `@sosie` scope is
 registered on 25 October 2026, so nobody else can take a name in it. Its team
 `developers` publishes.
 
-**A release** is a pull request: it moves the eight packages to one version, each depending on the others at `^` that
-version, moves [the plugin](#the-plugin) with them, and dates the CHANGELOG's Unreleased section. Its merge publishes
+**A release** is a pull request: it moves the eight packages to one version, each depending on the others at exactly
+that version, never a range, moves [the plugin](#the-plugin) with them, and dates the CHANGELOG's Unreleased section.
+So `@sosie/cli` at a version, which the plugin runs, installs Sosie's own code at that version only. Its merge publishes
 it. CI's `release` job runs on each push to `main`, once every other job passed on that commit:
 `scripts/release-plan.mjs` finds the packages' version, and when the push moved it and no tag names it, the job
 publishes each package with provenance, the core first and the CLI last (`scripts/release.mjs --checked`), then tags
@@ -694,6 +695,7 @@ Code. It starts no Sosie and holds no credentials; it is a client of a running S
 ```
 plugins/sosie/
   plugin.json          the plugin: name, version, description
+  README.md            what it runs, and what its hooks read and write
   mcp.json             the MCP server
   skills/sosie/
     SKILL.md           how to read through Sosie
