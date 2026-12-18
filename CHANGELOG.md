@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.1, 18 December 2026
+
+One version of `@sosie/cli`, the one the plugin runs, now installs one version of Sosie's code; nothing in
+`sosie.yml` needs changing.
 
 - Each `@sosie/*` package depends on the others at exactly its own version, not at a range from it. So
   `@sosie/cli` at one version, which the plugin runs, installs Sosie's core and sources at that version only, each
