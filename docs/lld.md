@@ -68,7 +68,8 @@ version; `test/release.test.ts` fails the pull request before that, at a package
 not dated. Publishing ends only once npm serves every package it published, after up to 10 minutes of asking: npm takes
 minutes to serve a version it took, and until then answers that it has none, to the MCP Registry, which the job
 lists the version in next, and to a re-run, which would publish it again. A job that stops partway is re-run: it
-passes over the packages on npm already, and the tag comes last, in one call with the GitHub Release. A release whose job was passed over, as when a test failed on its commit, is
+passes over the packages on npm already, and one npm took but does not serve yet, which npm refuses to take again
+(a 409), then waits for it; the tag comes last, in one call with the GitHub Release. A release whose job was passed over, as when a test failed on its commit, is
 released by running CI on `main` by hand (Actions → CI → Run workflow): run so, there is no commit before, and a
 version no tag names is released once every job passes. `npm run release` publishes by hand, from a checkout of the
 release's commit, after every check.

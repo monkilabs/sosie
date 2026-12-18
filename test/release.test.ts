@@ -15,6 +15,7 @@ const { workspaces, engines } = manifest('.') as { workspaces: string[]; engines
  * npm run release, with an npm of the test's own on PATH that publishes nothing: it writes down each call, and fails
  * the check or a package's publish as told. `published` are the packages on npm at this version already. A package it
  * publishes, npm view serves after `lag` more asks, as npm takes minutes to serve a version it took; or never.
+ * `taken` is a package npm took in an earlier run and does not serve yet: its publish is refused with npm's 409.
  */
 function release({
   node,
@@ -23,7 +24,8 @@ function release({
   published = [],
   failPublish = '',
   lag = 0,
-}: { node?: string; checked?: boolean; failCheck?: boolean; published?: string[]; failPublish?: string; lag?: number | 'never' } = {}) {
+  taken = '',
+}: { node?: string; checked?: boolean; failCheck?: boolean; published?: string[]; failPublish?: string; lag?: number | 'never'; taken?: string } = {}) {
   const bin = mkdtempSync(join(tmpdir(), 'sosie-npm-'))
   const log = join(bin, 'calls')
   // Each package by its folder's name, which is its name's after @sosie/: what npm view counts down before serving it.
@@ -44,7 +46,12 @@ case "$1" in
     true ;;
   publish)
     [ "$3" != "${failPublish}" ] || exit 1
-    echo "${lag}" > "${bin}/left-\${3##*/}" ;;
+    echo "${lag}" > "${bin}/left-\${3##*/}"
+    if [ "$3" = "${taken}" ]; then
+      echo 'npm error code E409' >&2
+      echo 'npm error 409 Conflict - PUT https://registry.npmjs.org/@sosie%2fmysql - Cannot publish over previously staged version "1.0.0".' >&2
+      exit 1
+    fi ;;
 esac
 `,
   )
@@ -146,6 +153,16 @@ describe('npm run release', () => {
     // Asked once before it publishes, then until npm serves it: three asks that find nothing, and the one that does.
     expect(result.calls.filter((c) => c === cli)).toHaveLength(1 + 4)
     expect(result.stdout).toContain(`  … waiting for npm to serve @sosie/core@${version}\n`)
+    expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  // As 0.6.1's re-run found @sosie/mongodb, minutes after the run before published it.
+  it('passes over a package npm took before but does not serve yet, which npm refuses to take again, and waits for it', () => {
+    const result = release({ checked: true, taken: 'packages/mysql', lag: 2 })
+    expect(result.status).toBe(0)
+    expect(result.calls.filter((c) => c.startsWith('publish'))).toEqual(workspaces.map((dir) => `publish --workspace ${dir}`))
+    expect(result.stderr).toContain('Cannot publish over previously staged version')
+    expect(result.stdout).toContain(`  ✓ @sosie/mysql@${version} is on npm already: npm took it before, and does not serve it yet\n`)
     expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
   })
 
