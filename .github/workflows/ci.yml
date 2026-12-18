@@ -186,7 +186,8 @@ jobs:
           tar xzf "$archive" mcp-publisher
           rm -f "$archive" "$archive.sigstore.json"
           ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          # Again while the registry says to: it reads npm itself, which may not serve it the version yet.
+          node scripts/mcp-registry.mjs ./mcp-publisher
       # One call makes both, on the commit published: a run that stops before it leaves no tag, so its re-run releases
       # the version still, passing over the packages on npm already.
       - name: Tag the release, and make its GitHub Release from the CHANGELOG

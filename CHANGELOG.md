@@ -5,6 +5,7 @@
 - Releasing waits until npm serves each package it published, for up to 10 minutes, before it lists the version in
   the MCP Registry. npm takes minutes to serve a version it took: 0.6.1's release stopped twice on that, and was
   finished by hand. A re-run passes over a package npm took but does not serve yet, which npm refuses to take again.
+  Listing it in the MCP Registry is tried again while the registry says its refusal is worth retrying.
 
 ## 0.6.1, 18 December 2026
 

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const SCRIPT = join(root, 'scripts', 'release.mjs')
 const PLAN = join(root, 'scripts', 'release-plan.mjs')
+const REGISTRY = join(root, 'scripts', 'mcp-registry.mjs')
 const manifest = (dir: string) => JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'))
 const { workspaces, engines } = manifest('.') as { workspaces: string[]; engines: { node: string } }
 
@@ -194,6 +195,68 @@ describe('npm run release', () => {
     const nvmrc = Number(readFileSync(join(root, '.nvmrc'), 'utf8').trim())
     expect(nvmrc).toBeGreaterThanOrEqual(Number(/\d+/.exec(engines.node)![0]))
     expect(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')).toMatch(new RegExp(`node-version: ${nvmrc}\\b`))
+  })
+})
+
+/**
+ * Listing the version in the MCP Registry, with an mcp-publisher of the test's own: it is refused `refusals` times,
+ * with the registry's answer when npm does not serve the version to it yet, or as told; then it lists it.
+ */
+function list({ refusals = 0, refusal = RETRYABLE }: { refusals?: number; refusal?: string } = {}) {
+  const bin = mkdtempSync(join(tmpdir(), 'sosie-mcp-'))
+  const log = join(bin, 'calls')
+  writeFileSync(join(bin, 'left'), String(refusals))
+  writeFileSync(
+    join(bin, 'mcp-publisher'),
+    `#!/bin/sh
+echo "$*" >> "${log}"
+left=$(cat "${bin}/left")
+if [ "$left" -gt 0 ]; then
+  echo $((left - 1)) > "${bin}/left"
+  echo 'Publishing to https://registry.modelcontextprotocol.io...'
+  printf '%s\\n' '${refusal}' >&2
+  exit 1
+fi
+echo '✓ Successfully published'
+`,
+  )
+  chmodSync(join(bin, 'mcp-publisher'), 0o755)
+  const result = spawnSync(process.execPath, [REGISTRY, join(bin, 'mcp-publisher')], {
+    encoding: 'utf8',
+    env: { ...process.env, SOSIE_RELEASE_POLL_MS: '1', SOSIE_RELEASE_WAIT_MS: '1500' },
+  })
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] }
+}
+
+/** What the MCP Registry answered 0.6.1's release, seconds after it published. */
+const RETRYABLE =
+  'Error: publish failed: server returned status 400: {"title":"Bad Request","status":400,"detail":"Failed to publish server","errors":[{"message":"registry validation failed for package 0 (@sosie/cli): NPM package \\u0027@sosie/cli\\u0027 exists, but version \\u00271.0.0\\u0027 was not found (status: 404)."}],"code":"package_version_not_found","retryable":true,"retryAfterSeconds":10,"registryType":"npm"}'
+
+describe('listing the version in the MCP Registry', () => {
+  it('is what CI runs, with the mcp-publisher it checked', () => {
+    expect(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')).toContain('node scripts/mcp-registry.mjs ./mcp-publisher\n')
+  })
+
+  it('publishes again while the registry says its refusal is worth retrying, as when npm does not serve the version to it yet', () => {
+    const result = list({ refusals: 2 })
+    expect(result.status).toBe(0)
+    expect(result.calls).toEqual(['publish', 'publish', 'publish'])
+    expect(result.stdout).toContain('  … The MCP Registry says to try again, in 0 s.\n')
+    expect(result.stdout).toContain('✓ Successfully published')
+  })
+
+  it('stops at once at any other refusal, with the registry’s answer', () => {
+    const refusal = 'Error: publish failed: server returned status 403: {"title":"Forbidden","retryable":false}'
+    const result = list({ refusals: 1, refusal })
+    expect(result.status).toBe(1)
+    expect(result.calls).toEqual(['publish'])
+    expect(result.stderr).toContain(refusal)
+  })
+
+  it('stops, saying what to do, when the registry still refuses after the time it is given', () => {
+    const result = list({ refusals: 1_000_000 })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(/  ✗ The MCP Registry still refuses the version, after \d+ s\. Re-running the job lists it\.\n$/)
   })
 })
 
