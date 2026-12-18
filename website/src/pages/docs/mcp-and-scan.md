@@ -78,7 +78,10 @@ In Claude Code, Copilot CLI and VS Code it also hooks into each session:
 Cursor and Codex load the MCP server and the skill, but run no hooks from a plugin in this format: their transcripts
 are for `sosie scan` by hand.
 
-The plugin starts no Sosie and holds no credentials. It runs `@sosie/cli` at its own version, the one released with it.
+The plugin starts no Sosie and holds no credentials. It runs `@sosie/cli` at its own version, the one released with it,
+which installs Sosie's core and sources at that version only. [The plugin's
+README](https://github.com/monkilabs/sosie/blob/main/plugins/sosie/README.md) says what it runs, and what its hooks
+read and write.
 
 ## sosie scan
 

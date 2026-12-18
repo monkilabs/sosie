@@ -695,6 +695,7 @@ Code. It starts no Sosie and holds no credentials; it is a client of a running S
 ```
 plugins/sosie/
   plugin.json          the plugin: name, version, description
+  README.md            what it runs, and what its hooks read and write
   mcp.json             the MCP server
   skills/sosie/
     SKILL.md           how to read through Sosie

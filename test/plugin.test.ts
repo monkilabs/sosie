@@ -71,6 +71,17 @@ describe('the plugin', () => {
     expect(json('plugins/sosie/.mcp.json').mcpServers.sosie.args).toEqual(['-y', `@sosie/cli@${cli}`, 'mcp'])
   })
 
+  // For whoever reviews or installs it: the published package it runs, and what its hooks read. No release moves it.
+  it('says in its README what it runs and the scan reads, naming no version a release would leave behind', () => {
+    const readme = readFileSync(join(root, 'plugins/sosie/README.md'), 'utf8')
+    expect(readme).toContain('`npx -y @sosie/cli@<version> mcp`')
+    expect(readme).toContain('`npx -y @sosie/cli@<version> scan`')
+    expect(readme).not.toMatch(/@sosie\/cli@\d|Sosie v?\d+\.\d+/)
+    const links = [...readme.matchAll(/\]\(([^)#\s]+)[^)]*\)/g)].map((m) => m[1]!).filter((target) => !/^https?:/.test(target))
+    expect(links.length).toBeGreaterThan(0)
+    for (const target of links) expect(existsSync(join(root, 'plugins/sosie', target)), target).toBe(true)
+  })
+
   it('names, for each assistant, scripts that are there, by the token that assistant replaces', () => {
     // Claude Code and Copilot CLI read hooks/hooks.json; VS Code, for an Agent Plugin, its namespace's.
     const files: [string, string, string[]][] = [

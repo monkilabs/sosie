@@ -190,7 +190,8 @@ ends, or in VS Code after each turn, it scans the session's transcript, and the
 next session tells you if a real value reached it.
 
 The plugin starts no Sosie and holds no credentials: Sosie still starts in your
-own terminal, in the project's folder, as above.
+own terminal, in the project's folder, as above. [Its README](plugins/sosie/README.md)
+says what it runs, and what its hooks read and write.
 
 ## Good to know
 
