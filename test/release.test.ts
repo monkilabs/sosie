@@ -13,7 +13,8 @@ const { workspaces, engines } = manifest('.') as { workspaces: string[]; engines
 
 /**
  * npm run release, with an npm of the test's own on PATH that publishes nothing: it writes down each call, and fails
- * the check or a package's publish as told. `published` are the packages on npm at this version already.
+ * the check or a package's publish as told. `published` are the packages on npm at this version already. A package it
+ * publishes, npm view serves after `lag` more asks, as npm takes minutes to serve a version it took; or never.
  */
 function release({
   node,
@@ -21,17 +22,29 @@ function release({
   failCheck = false,
   published = [],
   failPublish = '',
-}: { node?: string; checked?: boolean; failCheck?: boolean; published?: string[]; failPublish?: string } = {}) {
+  lag = 0,
+}: { node?: string; checked?: boolean; failCheck?: boolean; published?: string[]; failPublish?: string; lag?: number | 'never' } = {}) {
   const bin = mkdtempSync(join(tmpdir(), 'sosie-npm-'))
   const log = join(bin, 'calls')
+  // Each package by its folder's name, which is its name's after @sosie/: what npm view counts down before serving it.
   writeFileSync(
     join(bin, 'npm'),
     `#!/bin/sh
 echo "$*" >> "${log}"
 case "$1" in
   run) [ "${failCheck ? 1 : 0}" = 0 ] ;;
-  view) for p in ${published.join(' ')}; do [ "\${2%@*}" = "$p" ] && echo "\${2##*@}"; done; true ;;
-  publish) [ "$3" != "${failPublish}" ] ;;
+  view)
+    name="\${2%@*}"
+    for p in ${published.join(' ')}; do [ "$name" = "$p" ] && echo "\${2##*@}"; done
+    left="${bin}/left-\${name##*/}"
+    if [ -f "$left" ]; then
+      n=$(cat "$left")
+      if [ "$n" = 0 ]; then echo "\${2##*@}"; elif [ "$n" != never ]; then echo $((n - 1)) > "$left"; fi
+    fi
+    true ;;
+  publish)
+    [ "$3" != "${failPublish}" ] || exit 1
+    echo "${lag}" > "${bin}/left-\${3##*/}" ;;
 esac
 `,
   )
@@ -40,7 +53,8 @@ esac
   const older = node ? ['--import', `data:text/javascript,Object.defineProperty(process,"versions",{value:{...process.versions,node:"${node}"}})`] : []
   const result = spawnSync(process.execPath, [...older, SCRIPT, ...(checked ? ['--checked'] : [])], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    // npm is asked again at once, and given up on in a moment, not in minutes.
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SOSIE_RELEASE_POLL_MS: '1', SOSIE_RELEASE_WAIT_MS: '1500' },
   })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] }
 }
@@ -117,8 +131,28 @@ describe('npm run release', () => {
     expect(result.calls).toEqual([
       'run check',
       ...versions.flatMap(({ name, version }, i) => [`view ${name}@${version} version`, ...(name === '@sosie/core' ? [] : [`publish --workspace ${workspaces[i]}`])]),
+      // Then whether npm serves each it published.
+      ...versions.filter(({ name }) => name !== '@sosie/core').map(({ name, version }) => `view ${name}@${version} version`),
     ])
     expect(result.stdout).toContain(`  ✓ @sosie/core@${versions[0]!.version} is on npm already\n`)
+    expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  // What runs after it reads npm: the MCP Registry, which refused 0.6.1 seconds after its publish, and a re-run.
+  it('ends once npm serves every package it published, as npm takes minutes to serve one', () => {
+    const result = release({ checked: true, lag: 3 })
+    expect(result.status).toBe(0)
+    const cli = `view @sosie/cli@${version} version`
+    // Asked once before it publishes, then until npm serves it: three asks that find nothing, and the one that does.
+    expect(result.calls.filter((c) => c === cli)).toHaveLength(1 + 4)
+    expect(result.stdout).toContain(`  … waiting for npm to serve @sosie/core@${version}\n`)
+    expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  it('stops, saying what to do, when npm does not serve a package it published in time', () => {
+    const result = release({ checked: true, lag: 'never' })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(new RegExp(`  ✗ npm does not serve @sosie/core@${version.replaceAll('.', '\\.')} yet, after \\d+ s of waiting\\. Re-running the job, once\\n    npm view @sosie/core@${version.replaceAll('.', '\\.')} answers, finishes the release\\.\\n`))
   })
 
   it('stops at a package that fails, and publishes none after it', () => {
@@ -132,7 +166,8 @@ describe('npm run release', () => {
   it('runs no check with --checked, as CI does after every other job passed on the commit, and says to re-run the job', () => {
     const passed = release({ checked: true })
     expect(passed.status).toBe(0)
-    expect(passed.calls).toEqual(workspaces.flatMap((dir) => [`view ${manifest(dir).name}@${manifest(dir).version} version`, `publish --workspace ${dir}`]))
+    const view = (dir: string) => `view ${manifest(dir).name}@${manifest(dir).version} version`
+    expect(passed.calls).toEqual([...workspaces.flatMap((dir) => [view(dir), `publish --workspace ${dir}`]), ...workspaces.map(view)])
     const stopped = release({ checked: true, failPublish: 'packages/mysql' })
     expect(stopped.status).toBe(1)
     expect(stopped.stderr).toContain('was not published, nor those after it. Re-running the job publishes the rest.')
