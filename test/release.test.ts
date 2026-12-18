@@ -157,11 +157,12 @@ describe('the order packages are published in', () => {
 })
 
 describe('a release', () => {
-  it('moves every package to one version, each depending on the others at it', () => {
+  // Exactly it, not a range: the plugin runs @sosie/cli at one version, and with it no other version of Sosie's code.
+  it('moves every package to one version, each depending on the others at exactly it', () => {
     for (const dir of workspaces) {
       const { name, version: own, dependencies = {} } = manifest(dir) as { name: string; version: string; dependencies?: Record<string, string> }
       expect(own, name).toBe(version)
-      for (const [needed, range] of Object.entries(dependencies)) if (needed.startsWith('@sosie/')) expect(range, `${name} needs ${needed}`).toBe(`^${version}`)
+      for (const [needed, range] of Object.entries(dependencies)) if (needed.startsWith('@sosie/')) expect(range, `${name} needs ${needed}`).toBe(version)
     }
   })
 
