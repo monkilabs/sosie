@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Releases publish with npm's trusted publishing: each `@sosie` package trusts this repository's CI, and the run's own
+  OIDC token is the credential, so no npm token is stored, and each package keeps its provenance. npm plans to end
+  direct publishing with a granular access token in early 2027.
 - Releasing waits until npm serves each package it published, for up to 10 minutes, before it lists the version in
   the MCP Registry. npm takes minutes to serve a version it took: 0.6.1's release stopped twice on that, and was
   finished by hand. A re-run passes over a package npm took but does not serve yet, which npm refuses to take again.

@@ -110,7 +110,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write # the tag and the GitHub Release
-      id-token: write # npm's provenance: the commit and the run that built each package; the MCP Registry's login
+      id-token: write # npm's trusted publishing (the publish's credential) and provenance; the MCP Registry's login
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -125,22 +125,21 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: node scripts/release-plan.mjs "$RUNNER_TEMP/notes.md" ${BEFORE:+--since "$BEFORE"} >> "$GITHUB_OUTPUT"
       # Before anything long, and before npm's answer can mislead: it refuses a publish it does not authorize with a
-      # 404 on the PUT, as if the package did not exist. npm whoami asks the same registry with the same token.
-      - name: Check the npm token
+      # 404 on the PUT, as if the package did not exist. The credential is the run's own OIDC token, which npm trades for
+      # a publish only when it publishes, and npm whoami cannot ask about: what the run can check is that GitHub hands it
+      # that token, and that its npm, 11.5.1 or later, can trade it.
+      - name: Check that this run can publish
         if: steps.plan.outputs.release == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::The NPM_TOKEN secret is not set: Settings → Secrets and variables → Actions."
+          if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
+            echo "::error::This job cannot ask GitHub for an OIDC token, so npm would refuse the publish. It needs permissions: id-token: write."
             exit 1
           fi
-          if ! WHO=$(npm whoami 2>&1); then
-            echo "::error::npm refused NPM_TOKEN: ${WHO}"
-            echo "::error::It needs to publish the @sosie packages without a one-time password: a granular token with read and write on them, and 2FA bypassed."
+          version=$(npm --version)
+          if ! node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$version"; then
+            echo "::error::npm ${version} cannot publish with trusted publishing, which needs npm 11.5.1 or later."
             exit 1
           fi
-          echo "Publishing as ${WHO}"
       - if: steps.plan.outputs.release == 'true'
         run: npm ci
       - if: steps.plan.outputs.release == 'true'
@@ -148,11 +147,11 @@ jobs:
       - name: Publish, with provenance
         if: steps.plan.outputs.release == 'true'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: true
         run: |
           if ! node scripts/release.mjs --checked; then
-            echo "::error::If npm answered a 404 on the PUT of a package that exists, the token may not publish it: check that it lists every @sosie package with read and write."
+            echo "::error::If npm answered a 404 on the PUT of a package that exists, or an authentication error, it does not trust this run to publish it."
+            echo "::error::On npmjs.com, each @sosie package's Settings → Trusted publishing must name GitHub Actions, monkilabs, sosie and ci.yml, and allow npm publish."
             exit 1
           fi
       # The MCP Registry lists the version just published: server.json names it, and the registry checks that the CLI's
