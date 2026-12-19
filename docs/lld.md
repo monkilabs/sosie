@@ -60,8 +60,9 @@ it. CI's `release` job runs on each push to `main`, once every other job passed 
 publishes each package with provenance, the core first and the CLI last (`scripts/release.mjs --checked`), then tags
 the commit `v<version>` and makes its GitHub Release, "Sosie <version>": the CHANGELOG's section, then how to install
 it. Any other push releases nothing, a change to the docs, a README or the code alike: the plan compares the version
-with the commit before the push, even while a version is not released yet. It publishes with the repository's secret
-`NPM_TOKEN`, an npm token that may publish the `@sosie` packages without a one-time password, and checks it first. It
+with the commit before the push, even while a version is not released yet. It publishes with npm's trusted
+publishing: each `@sosie` package trusts this repository's `ci.yml`, and the run's own OIDC token is the credential,
+so no npm token is stored. It checks first that GitHub hands the run that token, and that its npm can use it. It
 stops with nothing published when the tags or the commit before the push cannot be read, at a version below the
 latest tag or a prerelease (npm would serve either as the latest), and when the CHANGELOG has no section for the
 version; `test/release.test.ts` fails the pull request before that, at a package left at another version or a section

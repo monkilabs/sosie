@@ -69,7 +69,7 @@ for (const dir of workspaces) {
     console.log(`  ✓ ${name}@${version} is on npm already`)
     continue
   }
-  // By hand, npm asks in the terminal for a one-time password, one package at a time; CI's token needs none.
+  // By hand, npm asks in the terminal for a one-time password, one package at a time; CI's OIDC token needs none.
   const { status, errors } = await publish(dir)
   if (status !== 0 && TAKEN.test(errors)) console.log(`  ✓ ${name}@${version} is on npm already: npm took it before, and does not serve it yet`)
   else if (status !== 0) {
