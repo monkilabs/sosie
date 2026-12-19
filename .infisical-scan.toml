@@ -1,0 +1,26 @@
+# Secret-scan config for sosie (Infisical CLI, gitleaks rules).
+#
+# The shared workflow in monkilabs/.github, which .github/workflows/secret-scan.yml
+# calls, reads this file in every scan: a pull request's commits, a push to main's
+# commits, and the full history weekly and by hand.
+#
+# Everything allowlisted below was read and classified on 2026-12-19. The full
+# history had 25 findings, all in tests: 23 from the stripe-access-token rule and
+# two from generic-api-key. They are the canaries the end-to-end tests plant in
+# their databases and fake APIs (test/e2e/canaries.ts) to prove that none ever
+# comes out of Sosie, and made-up header values the unit tests feed in. Keep each
+# entry as narrow as the finding: a path pattern for test fixtures, a line pattern
+# for a value that is fake or public, a single commit for a real leak that has been
+# dealt with. Never allowlist by rule.
+title = "monkilabs/sosie"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known non-secrets"
+paths = [
+  # Test fixtures: the canary records in test/ (seed data, fake APIs, the canary
+  # list) and the made-up credentials in each package's test/ directory.
+  '''(^|/)test/''',
+]
