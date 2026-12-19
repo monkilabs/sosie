@@ -71,8 +71,8 @@ jobs:
       SOSIE_TEST_MONGODB_URL: mongodb://root:root@127.0.0.1:27017/?authSource=admin
       SOSIE_TEST_SQLSERVER_URL: sqlserver://sa:Sosie-Test-1@127.0.0.1:1433/master?trustServerCertificate=true
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -85,8 +85,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       # Agent Plugins 1.0, and Claude Code's files compiled from it.
@@ -112,8 +112,8 @@ jobs:
       contents: write # the tag and the GitHub Release
       id-token: write # npm's trusted publishing (the publish's credential) and provenance; the MCP Registry's login
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org
