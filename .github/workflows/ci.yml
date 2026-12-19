@@ -102,7 +102,8 @@ jobs:
     needs: [test, plugin]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Up to 10 of them waiting for npm to serve what it published.
+    timeout-minutes: 30
     # One release at a time: a push that lands during one waits for it, and then finds the version tagged.
     concurrency:
       group: release
@@ -151,7 +152,7 @@ jobs:
           NPM_CONFIG_PROVENANCE: true
         run: |
           if ! node scripts/release.mjs --checked; then
-            echo "::error::A 404 on the PUT of a package that exists means the token may not publish it: check that it lists every @sosie package with read and write."
+            echo "::error::If npm answered a 404 on the PUT of a package that exists, the token may not publish it: check that it lists every @sosie package with read and write."
             exit 1
           fi
       # The MCP Registry lists the version just published: server.json names it, and the registry checks that the CLI's
@@ -185,7 +186,8 @@ jobs:
           tar xzf "$archive" mcp-publisher
           rm -f "$archive" "$archive.sigstore.json"
           ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          # Again while the registry says to: it reads npm itself, which may not serve it the version yet.
+          node scripts/mcp-registry.mjs ./mcp-publisher
       # One call makes both, on the commit published: a run that stops before it leaves no tag, so its re-run releases
       # the version still, passing over the packages on npm already.
       - name: Tag the release, and make its GitHub Release from the CHANGELOG

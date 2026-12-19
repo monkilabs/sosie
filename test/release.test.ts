@@ -8,12 +8,15 @@ import { describe, expect, it } from 'vitest'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const SCRIPT = join(root, 'scripts', 'release.mjs')
 const PLAN = join(root, 'scripts', 'release-plan.mjs')
+const REGISTRY = join(root, 'scripts', 'mcp-registry.mjs')
 const manifest = (dir: string) => JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'))
 const { workspaces, engines } = manifest('.') as { workspaces: string[]; engines: { node: string } }
 
 /**
  * npm run release, with an npm of the test's own on PATH that publishes nothing: it writes down each call, and fails
- * the check or a package's publish as told. `published` are the packages on npm at this version already.
+ * the check or a package's publish as told. `published` are the packages on npm at this version already. A package it
+ * publishes, npm view serves after `lag` more asks, as npm takes minutes to serve a version it took; or never.
+ * `taken` is a package npm took in an earlier run and does not serve yet: its publish is refused with npm's 409.
  */
 function release({
   node,
@@ -21,17 +24,35 @@ function release({
   failCheck = false,
   published = [],
   failPublish = '',
-}: { node?: string; checked?: boolean; failCheck?: boolean; published?: string[]; failPublish?: string } = {}) {
+  lag = 0,
+  taken = '',
+}: { node?: string; checked?: boolean; failCheck?: boolean; published?: string[]; failPublish?: string; lag?: number | 'never'; taken?: string } = {}) {
   const bin = mkdtempSync(join(tmpdir(), 'sosie-npm-'))
   const log = join(bin, 'calls')
+  // Each package by its folder's name, which is its name's after @sosie/: what npm view counts down before serving it.
   writeFileSync(
     join(bin, 'npm'),
     `#!/bin/sh
 echo "$*" >> "${log}"
 case "$1" in
   run) [ "${failCheck ? 1 : 0}" = 0 ] ;;
-  view) for p in ${published.join(' ')}; do [ "\${2%@*}" = "$p" ] && echo "\${2##*@}"; done; true ;;
-  publish) [ "$3" != "${failPublish}" ] ;;
+  view)
+    name="\${2%@*}"
+    for p in ${published.join(' ')}; do [ "$name" = "$p" ] && echo "\${2##*@}"; done
+    left="${bin}/left-\${name##*/}"
+    if [ -f "$left" ]; then
+      n=$(cat "$left")
+      if [ "$n" = 0 ]; then echo "\${2##*@}"; elif [ "$n" != never ]; then echo $((n - 1)) > "$left"; fi
+    fi
+    true ;;
+  publish)
+    [ "$3" != "${failPublish}" ] || exit 1
+    echo "${lag}" > "${bin}/left-\${3##*/}"
+    if [ "$3" = "${taken}" ]; then
+      echo 'npm error code E409' >&2
+      echo 'npm error 409 Conflict - PUT https://registry.npmjs.org/@sosie%2fmysql - Cannot publish over previously staged version "1.0.0".' >&2
+      exit 1
+    fi ;;
 esac
 `,
   )
@@ -40,7 +61,8 @@ esac
   const older = node ? ['--import', `data:text/javascript,Object.defineProperty(process,"versions",{value:{...process.versions,node:"${node}"}})`] : []
   const result = spawnSync(process.execPath, [...older, SCRIPT, ...(checked ? ['--checked'] : [])], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    // npm is asked again at once, and given up on in a moment, not in minutes.
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SOSIE_RELEASE_POLL_MS: '1', SOSIE_RELEASE_WAIT_MS: '1500' },
   })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] }
 }
@@ -117,8 +139,38 @@ describe('npm run release', () => {
     expect(result.calls).toEqual([
       'run check',
       ...versions.flatMap(({ name, version }, i) => [`view ${name}@${version} version`, ...(name === '@sosie/core' ? [] : [`publish --workspace ${workspaces[i]}`])]),
+      // Then whether npm serves each it published.
+      ...versions.filter(({ name }) => name !== '@sosie/core').map(({ name, version }) => `view ${name}@${version} version`),
     ])
     expect(result.stdout).toContain(`  ✓ @sosie/core@${versions[0]!.version} is on npm already\n`)
+    expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  // What runs after it reads npm: the MCP Registry, which refused 0.6.1 seconds after its publish, and a re-run.
+  it('ends once npm serves every package it published, as npm takes minutes to serve one', () => {
+    const result = release({ checked: true, lag: 3 })
+    expect(result.status).toBe(0)
+    const cli = `view @sosie/cli@${version} version`
+    // Asked once before it publishes, then until npm serves it: three asks that find nothing, and the one that does.
+    expect(result.calls.filter((c) => c === cli)).toHaveLength(1 + 4)
+    expect(result.stdout).toContain(`  … waiting for npm to serve @sosie/core@${version}\n`)
+    expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  // As 0.6.1's re-run found @sosie/mongodb, minutes after the run before published it.
+  it('passes over a package npm took before but does not serve yet, which npm refuses to take again, and waits for it', () => {
+    const result = release({ checked: true, taken: 'packages/mysql', lag: 2 })
+    expect(result.status).toBe(0)
+    expect(result.calls.filter((c) => c.startsWith('publish'))).toEqual(workspaces.map((dir) => `publish --workspace ${dir}`))
+    expect(result.stderr).toContain('Cannot publish over previously staged version')
+    expect(result.stdout).toContain(`  ✓ @sosie/mysql@${version} is on npm already: npm took it before, and does not serve it yet\n`)
+    expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  it('stops, saying what to do, when npm does not serve a package it published in time', () => {
+    const result = release({ checked: true, lag: 'never' })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(new RegExp(`  ✗ npm does not serve @sosie/core@${version.replaceAll('.', '\\.')} yet, after \\d+ s of waiting\\. Re-running the job, once\\n    npm view @sosie/core@${version.replaceAll('.', '\\.')} answers, finishes the release\\.\\n`))
   })
 
   it('stops at a package that fails, and publishes none after it', () => {
@@ -132,7 +184,8 @@ describe('npm run release', () => {
   it('runs no check with --checked, as CI does after every other job passed on the commit, and says to re-run the job', () => {
     const passed = release({ checked: true })
     expect(passed.status).toBe(0)
-    expect(passed.calls).toEqual(workspaces.flatMap((dir) => [`view ${manifest(dir).name}@${manifest(dir).version} version`, `publish --workspace ${dir}`]))
+    const view = (dir: string) => `view ${manifest(dir).name}@${manifest(dir).version} version`
+    expect(passed.calls).toEqual([...workspaces.flatMap((dir) => [view(dir), `publish --workspace ${dir}`]), ...workspaces.map(view)])
     const stopped = release({ checked: true, failPublish: 'packages/mysql' })
     expect(stopped.status).toBe(1)
     expect(stopped.stderr).toContain('was not published, nor those after it. Re-running the job publishes the rest.')
@@ -142,6 +195,68 @@ describe('npm run release', () => {
     const nvmrc = Number(readFileSync(join(root, '.nvmrc'), 'utf8').trim())
     expect(nvmrc).toBeGreaterThanOrEqual(Number(/\d+/.exec(engines.node)![0]))
     expect(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')).toMatch(new RegExp(`node-version: ${nvmrc}\\b`))
+  })
+})
+
+/**
+ * Listing the version in the MCP Registry, with an mcp-publisher of the test's own: it is refused `refusals` times,
+ * with the registry's answer when npm does not serve the version to it yet, or as told; then it lists it.
+ */
+function list({ refusals = 0, refusal = RETRYABLE }: { refusals?: number; refusal?: string } = {}) {
+  const bin = mkdtempSync(join(tmpdir(), 'sosie-mcp-'))
+  const log = join(bin, 'calls')
+  writeFileSync(join(bin, 'left'), String(refusals))
+  writeFileSync(
+    join(bin, 'mcp-publisher'),
+    `#!/bin/sh
+echo "$*" >> "${log}"
+left=$(cat "${bin}/left")
+if [ "$left" -gt 0 ]; then
+  echo $((left - 1)) > "${bin}/left"
+  echo 'Publishing to https://registry.modelcontextprotocol.io...'
+  printf '%s\\n' '${refusal}' >&2
+  exit 1
+fi
+echo '✓ Successfully published'
+`,
+  )
+  chmodSync(join(bin, 'mcp-publisher'), 0o755)
+  const result = spawnSync(process.execPath, [REGISTRY, join(bin, 'mcp-publisher')], {
+    encoding: 'utf8',
+    env: { ...process.env, SOSIE_RELEASE_POLL_MS: '1', SOSIE_RELEASE_WAIT_MS: '1500' },
+  })
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] }
+}
+
+/** What the MCP Registry answered 0.6.1's release, seconds after it published. */
+const RETRYABLE =
+  'Error: publish failed: server returned status 400: {"title":"Bad Request","status":400,"detail":"Failed to publish server","errors":[{"message":"registry validation failed for package 0 (@sosie/cli): NPM package \\u0027@sosie/cli\\u0027 exists, but version \\u00271.0.0\\u0027 was not found (status: 404)."}],"code":"package_version_not_found","retryable":true,"retryAfterSeconds":10,"registryType":"npm"}'
+
+describe('listing the version in the MCP Registry', () => {
+  it('is what CI runs, with the mcp-publisher it checked', () => {
+    expect(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')).toContain('node scripts/mcp-registry.mjs ./mcp-publisher\n')
+  })
+
+  it('publishes again while the registry says its refusal is worth retrying, as when npm does not serve the version to it yet', () => {
+    const result = list({ refusals: 2 })
+    expect(result.status).toBe(0)
+    expect(result.calls).toEqual(['publish', 'publish', 'publish'])
+    expect(result.stdout).toContain('  … The MCP Registry says to try again, in 0 s.\n')
+    expect(result.stdout).toContain('✓ Successfully published')
+  })
+
+  it('stops at once at any other refusal, with the registry’s answer', () => {
+    const refusal = 'Error: publish failed: server returned status 403: {"title":"Forbidden","retryable":false}'
+    const result = list({ refusals: 1, refusal })
+    expect(result.status).toBe(1)
+    expect(result.calls).toEqual(['publish'])
+    expect(result.stderr).toContain(refusal)
+  })
+
+  it('stops, saying what to do, when the registry still refuses after the time it is given', () => {
+    const result = list({ refusals: 1_000_000 })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(/  ✗ The MCP Registry still refuses the version, after \d+ s\. Re-running the job lists it\.\n$/)
   })
 })
 
