@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.2, 19 December 2026
+
+The packages hold 0.6.1's code; what changes is how a release reaches npm. Nothing in `sosie.yml` needs changing.
 
 - Releases publish with npm's trusted publishing: each `@sosie` package trusts this repository's CI, and the run's own
   OIDC token is the credential, so no npm token is stored, and each package keeps its provenance. npm plans to end
