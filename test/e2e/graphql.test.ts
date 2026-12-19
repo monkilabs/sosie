@@ -309,8 +309,10 @@ describe('a GraphQL API', () => {
   })
 
   it('fakes a large JSON value a slice at a time, and answers other clients meanwhile', async () => {
-    const { result, ms, total } = await stillest(sosie.ask('{ big(n: 20000) }'))
-    expect(Object.keys(result.body.data.big)).toHaveLength(20000)
+    // 5000 values take hundreds of 20 ms slices, plenty to show the pacing. 20000 took 6–17 s on CI and passed 30 s
+    // on a runner busy with its database containers (18 Dec), failing a run with nothing wrong in it.
+    const { result, ms, total } = await stillest(sosie.ask('{ big(n: 5000) }'))
+    expect(Object.keys(result.body.data.big)).toHaveLength(5000)
     expect(ms).toBeLessThan(total / 3)
   })
 
