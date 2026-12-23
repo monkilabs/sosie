@@ -26,9 +26,12 @@ const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
 /**
  * sosie init: the first source, its connection string asked for at a hidden prompt, then a name for it and the
  * variable to keep the string in; sosie.yml written with them, never with the string. A sosie.yml that names no
- * sources yet (rules only, as earlier versions wrote) gets the source added, its rules kept.
+ * sources yet (rules only, as earlier versions wrote) gets the source added, its rules kept. Where a sample can start
+ * instead, Enter alone asks for it: nothing is written, and undefined says so.
  */
-export async function init(file: string, terminal: Terminal, sources: Source[]): Promise<Written> {
+export async function init(file: string, terminal: Terminal, sources: Source[]): Promise<Written>
+export async function init(file: string, terminal: Terminal, sources: Source[], options: { sample: boolean }): Promise<Written | undefined>
+export async function init(file: string, terminal: Terminal, sources: Source[], { sample } = { sample: false }): Promise<Written | undefined> {
   const existing = existsSync(file) ? readFileSync(file, 'utf8') : undefined
   if (existing !== undefined) {
     const names = sourceNames(existing)
@@ -45,6 +48,7 @@ export async function init(file: string, terminal: Terminal, sources: Source[]):
   const say = (line = '') => terminal.output.write(`${line}\n`)
   say()
   say(existing === undefined ? '  No sosie.yml here yet: one, with the first database or API Sosie reads.' : '  sosie.yml names no sources yet: the first, a database or an API.')
+  if (sample) say('  Just looking? Press Enter, and Sosie starts on a sample database instead.')
   say()
 
   let url: URL | undefined
@@ -52,6 +56,7 @@ export async function init(file: string, terminal: Terminal, sources: Source[]):
   let value = ''
   for (let tries = 0; !source; tries++) {
     value = await hiddenPrompt("  Its connection string, or the API's URL (hidden): ", terminal.input, terminal.output)
+    if (sample && !value) return undefined
     try {
       url = upstreamUrl(value)
       source = sourceFor(url, undefined, sources)

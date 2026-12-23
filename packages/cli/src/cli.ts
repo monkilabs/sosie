@@ -39,6 +39,8 @@ import { init, labelOf, sourceFor, upstreamUrl } from './init.js'
 import { loopback } from './listen.js'
 import { columns, fail, found, ok, warn } from './print.js'
 import { hiddenPrompt, prompt } from './prompt.js'
+import { download, downloaded, PGLITE_SIZE, SAMPLE_CONFIG, SAMPLE_VARIABLE, sampleHome, startSample, type Sample } from './sample.js'
+import { FIRST_LOOK } from './sample-data.js'
 import { serveAll } from './serve.js'
 import { sources } from './sources.js'
 
@@ -47,7 +49,7 @@ const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', impor
 const USAGE = `Sosie: your AI agent sees a double of your data. Never the real thing.
 
 Usage:
-  sosie                 Start every source sosie.yml names. Without a sosie.yml, write one first.
+  sosie                 Start every source sosie.yml names. Without a sosie.yml, write one first, or try a sample.
   sosie init            Write sosie.yml, with the first source.
   sosie mcp             MCP server over stdio, for every running sosie.
   sosie scan <path>...  Search files and folders for real values; exit 1 if one is found.
@@ -109,7 +111,7 @@ async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = positionals
   if (command === 'mcp') return mcp()
   if (command === 'scan') return scanCommand(rest)
-  if (command === 'init') return initCommand()
+  if (command === 'init') return void (await initCommand())
   if (command !== undefined) throw new Exit(2, `Unknown command: ${command}\n\n${USAGE}`)
   return start()
 }
@@ -123,19 +125,52 @@ const EXAMPLE = `  sources:
       upstream: \${SHOP_URL}     # set SHOP_URL in your terminal, never here
 `
 
-/** Write sosie.yml with its first source. Starting, the string typed is kept in `typed`, for this run only. */
-async function initCommand(typed?: Record<string, string>): Promise<void> {
+/**
+ * Write sosie.yml with its first source. Starting, the string typed is kept in `typed`, for this run only; false when
+ * the sample was asked for instead, and nothing written.
+ */
+async function initCommand(typed?: Record<string, string>): Promise<boolean> {
   if (!process.stdin.isTTY) {
     throw new Exit(2, `${fail('sosie init asks for the first source at a hidden prompt: run it in a terminal, or write sosie.yml yourself:')}\n\n${EXAMPLE}`)
   }
   try {
-    const written = await init(resolve(FILE), { input: process.stdin, output: process.stdout }, sources)
+    const written = await init(resolve(FILE), { input: process.stdin, output: process.stdout }, sources, { sample: !!typed })
+    if (!written) return false
     if (typed) typed[written.variable] = written.value
     else process.stdout.write('    Start Sosie with npx @sosie/cli.\n')
+    return true
   } catch (error) {
     if (error instanceof ConfigError) throw new Exit(1, error.problems.map(fail).join('\n'))
     throw new Exit(2, fail((error as Error).message))
   }
+}
+
+/** The sample database, PGlite fetched first where it is not there yet and may be. */
+async function openSample(home: string): Promise<Sample> {
+  try {
+    if (!downloaded(home)) {
+      process.stdout.write(`\n  The sample runs on PGlite, a Postgres inside Node: ${PGLITE_SIZE} from npm, once, kept in ${sampleHome(home)}.\n`)
+      const answer = await prompt('  Download it? (Y/n) ', process.stdin, process.stdout)
+      if (!/^(y(es)?)?$/i.test(answer)) throw new Exit(1, fail('Nothing downloaded.'))
+      process.stdout.write('  Downloading it…\n')
+      await download(home)
+    }
+    process.stdout.write(`${ok('A sample shop, in memory: every person in it is made up. Nothing is written to this folder.')}\n`)
+    return await startSample(home)
+  } catch (error) {
+    if (error instanceof Exit) throw error
+    throw new Exit(1, fail((error as Error).message))
+  }
+}
+
+/** The first look: a query's rows as the database holds them, then as Sosie answers it. */
+async function firstLook(real: string[][], plan: Plan, running: Running): Promise<string[]> {
+  const query = plan.source.tools!.find((tool) => tool.name === 'query')!
+  const { rows } = (await query.run({ sql: FIRST_LOOK }, running)) as { rows: Record<string, unknown>[] }
+  const faked = rows.map((row) => Object.values(row).map(String))
+  const widths = [...real, ...faked].reduce((all, row) => row.map((value, i) => Math.max(all[i] ?? 0, value.length)), [] as number[])
+  const table = (some: string[][]) => some.map((row) => `    ${row.map((value, i) => value.padEnd(widths[i]!)).join('  ')}`.trimEnd())
+  return ['  One query, twice:', '', ...FIRST_LOOK.split('\n').map((line) => `    ${line}`), '', '  In the database:', ...table(real), '', '  What your agent sees:', ...table(faked), '']
 }
 
 /* sosie */
@@ -151,19 +186,24 @@ interface Plan {
 async function start(): Promise<void> {
   // Without a sosie.yml, or one that names no sources, its first source is asked for, then Sosie starts with it.
   const file = resolve(FILE)
+  const home = sosieHome()
   const typed: Record<string, string> = {}
+  let sample: Sample | undefined
   if (!existsSync(file) || noSources(file)) {
     if (!process.stdin.isTTY) {
       const why = existsSync(file) ? 'sosie.yml names no sources.' : 'There is no sosie.yml here.'
       const hint = process.env.SOSIE_UPSTREAM ? '\n  SOSIE_UPSTREAM is set: upstream: ${SOSIE_UPSTREAM} reads it.\n' : ''
       throw new Exit(2, `${fail(`${why} Run sosie init in a terminal, or write it:`)}\n\n${EXAMPLE}${hint}`)
     }
-    await initCommand(typed)
+    if (!(await initCommand(typed))) {
+      sample = await openSample(home)
+      typed[SAMPLE_VARIABLE] = sample.url
+    }
   }
 
   let config: Config
   try {
-    config = readConfig(readFileSync(file, 'utf8'), file, sources)
+    config = readConfig(sample ? SAMPLE_CONFIG : readFileSync(file, 'utf8'), file, sources)
   } catch (error) {
     if (error instanceof ConfigError) throw new Exit(1, error.problems.map(fail).join('\n'))
     throw error
@@ -176,11 +216,13 @@ async function start(): Promise<void> {
 
   const values = await readVariables(config, typed)
   const plans = planSources(config, values)
-  await askToSend(file, plans)
+  // The sample has no file, and sends nothing.
+  if (!sample) await askToSend(file, plans)
 
   const connections: Connection[] = []
   const closeAll = async () => {
     for (const connection of connections) await connection.close().catch(() => {})
+    await sample?.close()
   }
   let stopping = false
   const renewal = renewer(plans, connections, values, () => stopping)
@@ -214,8 +256,7 @@ async function start(): Promise<void> {
     throw new Exit(1, problems.map(fail).join('\n'))
   }
 
-  const home = sosieHome()
-  const store = Store.open(storeDir(home))
+  const store = Store.open(storeDir(sample ? sampleHome(home) : home))
   const fakers = plans.map((_, i) => createFaker({ schema: connections[i]!.schema, rules: rules[i]!, store }))
 
   // What sosie mcp reads: written once every endpoint listens, and again as a source that learns its fields meets them.
@@ -282,7 +323,7 @@ async function start(): Promise<void> {
   const lines = [
     '',
     ...plans.map((plan, i) => ok(`${plan.config.name.padEnd(width)}  ${connections[i]!.label}, read-only: ${connections[i]!.summary}`)),
-    ok(passing ? `Every value is faked; ${passing} ${passing === 1 ? 'field passes' : 'fields pass'} (${FILE})` : 'Every value is faked'),
+    ok(passing ? `Every value is faked; ${passing} ${passing === 1 ? 'field passes' : 'fields pass'} (${sample ? 'orders.status' : FILE})` : 'Every value is faked'),
     ...plans.flatMap((plan, i) => connections[i]!.warnings.map((w) => warn(`${plan.config.name}: ${w}`))),
     ...rules.flatMap((r) => r.warnings).map(warn),
     ...unmetRules(rules, FILE).map(warn),
@@ -290,11 +331,13 @@ async function start(): Promise<void> {
     ...notes.map(warn),
     ...hosts.map((host) => warn(`Listening on ${host}, with no password: anyone who can reach it can query the fakes and filter on the real values.`)),
     '',
+    ...(sample ? await firstLook(sample.rows, plans[0]!, readRunning(home).find((r) => r.address === addresses[0])!) : []),
     ...columns([
       ...plans.map((plan, i): [string, string] => [`${plan.config.name}:`, endpoints[i]!.address]),
       ['Claude Code:', 'claude plugin marketplace add monkilabs/sosie'],
       ['', 'claude plugin install sosie@sosie'],
       ['Any MCP client:', 'npx @sosie/cli mcp'],
+      ...(sample ? ([['Your own data:', 'stop Sosie with Ctrl+C, and start it again with a connection string']] as [string, string][]) : []),
     ]),
     '',
   ]

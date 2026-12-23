@@ -38,11 +38,16 @@ En la carpeta de tu proyecto, en tu propia terminal, no en la del agente:
 npx @sosie/cli
 ```
 
+**¿Solo quieres echar un vistazo?** Pulsa Intro en la primera pregunta. Sosie arranca con una tienda de ejemplo en
+memoria, muestra las mismas filas tal como están en la base de datos y tal como las ve tu agente, y te da una dirección
+para consultarla. Descarga una vez un Postgres de 10 MB de npm y no escribe nada en tu carpeta.
+
 La primera vez, Sosie te pide la cadena de conexión de tu primera fuente sin mostrar lo que escribes, y crea un
 `sosie.yml` que indica la variable donde guardarla, nunca la cadena en sí:
 
 ```
   No sosie.yml here yet: one, with the first database or API Sosie reads.
+  Just looking? Press Enter, and Sosie starts on a sample database instead.
 
   Its connection string, or the API's URL (hidden):
   ✓ A Postgres database: db.internal:5432/app

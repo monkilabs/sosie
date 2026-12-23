@@ -39,7 +39,8 @@ that deliberately hunts for secrets on the machine Sosie runs on (see
 1. In their own terminal, in the project's folder, they run `npx @sosie/cli`. The first time, it asks for the first
    source's connection string at a hidden prompt, names the source, and writes a `sosie.yml` that says where to find
    the string next time, `${SHOP_URL}`, never the string itself. The team commits it, and adds any other source, a
-   database or an API, under `sources:`.
+   database or an API, under `sources:`. Somebody who only wants to see Sosie work presses Enter there instead: it
+   starts on a [sample database](lld.md#the-sample), with nothing of theirs to give and nothing written to the folder.
 2. One Sosie serves every source of the project, each at a local address of its own, which it prints. The agent, the
    app and `psql` use them.
 3. Agents that prefer MCP get `npx @sosie/cli mcp`, which talks to the same

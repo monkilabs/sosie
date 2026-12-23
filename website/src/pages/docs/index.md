@@ -5,6 +5,31 @@ description: Start Sosie in front of your databases and APIs, connect your agent
 lead: From nothing installed to your agent's first faked query in under a minute. Sosie writes its sosie.yml as it starts.
 ---
 
+## Just looking?
+
+Run `npx @sosie/cli` in any folder and press Enter at the first prompt. Sosie starts on a sample shop: customers,
+products and orders, every person in it made up. It shows one query twice, as the database answers it and as your agent
+would see it:
+
+```
+In the database:
+  Kim Lindqvist        kim@lindqvist.example          shipped    2247.60
+  Kim Lindqvist        kim@lindqvist.example          shipped    85.80
+  Giulia Marchetti     giulia@marchetti.example       cancelled  189.00
+
+What your agent sees:
+  Nathan Homenick DVM  alana_russel@example.org       shipped    5835.42
+  Nathan Homenick DVM  alana_russel@example.org       shipped    22.92
+  Edmund Kunde         afton.halvorson90@example.org  cancelled  613.45
+```
+
+The address it prints works like that of any source: query it with `psql`, or [point your agent at it](#2-point-your-agent-at-it).
+The status is real because the sample's rules let `orders.status` pass; [yours are in `sosie.yml`](#4-let-through-what-must-be-real).
+
+The database is [PGlite](https://pglite.dev), a Postgres that runs inside Node. Sosie asks before it fetches it from
+npm: 10 MB, once, kept in `~/.sosie/sample`. The sample runs in memory, writes nothing to the folder you are in, and is
+gone when you stop Sosie. Delete `~/.sosie/sample` to remove the rest.
+
 ## What you need
 
 - **Node 24 or 26.** `npx` comes with it.
@@ -26,6 +51,7 @@ The first time, there is no `sosie.yml` yet: Sosie asks for your first source at
 
 ```
   No sosie.yml here yet: one, with the first database or API Sosie reads.
+  Just looking? Press Enter, and Sosie starts on a sample database instead.
 
   Its connection string, or the API's URL (hidden):
   ✓ A Postgres database: db.internal:5432/app

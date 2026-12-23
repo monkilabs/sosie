@@ -19,6 +19,9 @@ In your project's folder, in your own terminal, not the agent's:
 npx @sosie/cli
 ```
 
+**Just looking?** Press Enter at the first prompt, and Sosie starts on a sample shop in memory instead. It fetches a
+10 MB Postgres from npm once, and writes nothing to your folder.
+
 The first time, it asks for your first source's connection string at a hidden prompt and writes `sosie.yml`, the only
 configuration there is. It names every source of the project, a database or an API, and the variable that holds each
 one's connection string, never the string:
@@ -37,7 +40,7 @@ One Sosie serves them all, each at an address of its own.
 
 | Command | What it does |
 | --- | --- |
-| `sosie` | Start every source `sosie.yml` names; without one, write it first |
+| `sosie` | Start every source `sosie.yml` names; without one, write it first, or start on a sample |
 | `sosie init` | Write `sosie.yml`, with the first source |
 | `sosie mcp` | MCP server over stdio, for every running `sosie` |
 | `sosie scan <path>…` | Search files and folders for real values; exit 1 if one is found |

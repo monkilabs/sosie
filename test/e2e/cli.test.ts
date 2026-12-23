@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -903,5 +903,144 @@ describe('sosie, when something is wrong', () => {
     expect(nothing.status).toBe(2)
     expect(nothing.stderr).toContain('Nothing to compare with')
     expect(run(['scan', '/no/such/path'], { SOSIE_HOME: home }).stderr).toContain('No such file or folder: /no/such/path')
+  })
+})
+
+describe('sosie on the sample database', () => {
+  // The sample fetches PGlite with the npm its npx says it runs from. This one copies the repository's, and keeps
+  // what it was asked for: its arguments, its folder, and the lock file there.
+  const npm = join(mkdtempSync(join(tmpdir(), 'sosie-npm-')), 'npm-cli.js')
+  const asked = `${npm}.asked`
+  const pglite = fileURLToPath(new URL('../../node_modules/@electric-sql/pglite', import.meta.url))
+  writeFileSync(
+    npm,
+    `const { cpSync, readFileSync, writeFileSync } = require('node:fs')
+    writeFileSync(${JSON.stringify(asked)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), lock: JSON.parse(readFileSync('package-lock.json', 'utf8')) }))
+    if (process.env.NPM_FAILS) { console.error('npm error code E404'); process.exit(1) }
+    cpSync(${JSON.stringify(pglite)}, 'node_modules/@electric-sql/pglite', { recursive: true })`,
+  )
+  const home = mkdtempSync(join(tmpdir(), 'sosie-sample-'))
+  const folder = mkdtempSync(join(tmpdir(), 'sosie-nothing-'))
+  const PEOPLE = /Lindqvist|Okafor|Marchetti|Haddad|lindqvist\.example|\+46 70/
+  let sosie: Awaited<ReturnType<typeof start>>
+
+  beforeAll(async () => {
+    sosie = await start({ SOSIE_HOME: home, npm_execpath: npm }, folder, '\n\n')
+  })
+  afterAll(async () => {
+    if (sosie?.child.exitCode === null) await stop(sosie.child)
+  })
+
+  const connect = async () => {
+    const client = new pg.Client({ connectionString: sosie.address('shop') })
+    client.on('error', () => {})
+    await client.connect()
+    return client
+  }
+
+  it('fetches PGlite once it may: the one version, by its hash, no script run, in Sosie’s own folder', () => {
+    expect(sosie.stdout()).toContain(`kept in ${join(home, 'sample')}.\n  Download it? (Y/n) `)
+    const { args, cwd, lock } = JSON.parse(readFileSync(asked, 'utf8'))
+    expect(args).toEqual(expect.arrayContaining(['ci', '--ignore-scripts']))
+    expect(realpathSync(cwd)).toBe(realpathSync(join(home, 'sample')))
+    // The hash npm's registry gives for the version the tests run on.
+    const known = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')).packages['node_modules/@electric-sql/pglite']
+    expect(lock.packages['node_modules/@electric-sql/pglite']).toMatchObject({ version: known.version, resolved: known.resolved, integrity: known.integrity })
+  })
+
+  it('shows the same rows as the database holds them and as an agent sees them, and says nothing alarming', () => {
+    const out = sosie.stdout()
+    const [real, fake] = out.split('In the database:')[1]!.split('What your agent sees:')
+    expect(real).toMatch(/Kim Lindqvist +kim@lindqvist\.example +shipped/)
+    expect(fake!.trim().split('\n').slice(0, 3)).toHaveLength(3)
+    expect(fake).toMatch(/ shipped /)
+    expect(fake).not.toMatch(PEOPLE)
+    expect(out).toContain('✓ Every value is faked; 1 field passes (orders.status)')
+    expect(out).not.toMatch(/^ {2}! /m)
+    expect(sosie.stderr()).toBe('')
+  })
+
+  it('writes nothing to the folder it starts in, and keeps its people out of what scan looks for', () => {
+    expect(readdirSync(folder)).toEqual([])
+    writeFileSync(join(home, 'transcript.txt'), 'Kim Lindqvist, kim@lindqvist.example')
+    expect(run(['scan', join(home, 'transcript.txt')], { SOSIE_HOME: home }).stderr).toContain('Nothing to compare with')
+  })
+
+  it('answers over MCP, fakes only', async () => {
+    const mcp = await mcpClient(home)
+    const { rows } = JSON.parse(text(await mcp.callTool({ name: 'query', arguments: { sql: 'SELECT * FROM customers' } })))
+    await mcp.close()
+    expect(rows).toHaveLength(12)
+    expect(JSON.stringify(rows)).not.toMatch(PEOPLE)
+  })
+
+  it('serves many clients at once from the one session PGlite has, each with statements of its own', async () => {
+    const clients = await Promise.all(Array.from({ length: 6 }, connect))
+    const [{ rows: people }] = await Promise.all([clients[0]!.query('SELECT id, email FROM customers ORDER BY id')])
+    // One name, another statement per client; and unnamed ones, each replaced by the next.
+    const answers = await Promise.all(
+      clients.flatMap((client, i) =>
+        Array.from({ length: 10 }, async (_, n) => {
+          const person = people[(i + n) % people.length]!
+          const column = i % 2 ? 'email' : 'id'
+          const named = await client.query({ name: `find${column}`, text: `SELECT ${column} AS found FROM customers WHERE email = $1`, values: [person.email] })
+          const unnamed = await client.query('SELECT id FROM customers WHERE email = $1', [person.email])
+          return named.rows[0].found === person[column] && unnamed.rows[0].id === person.id
+        }),
+      ),
+    )
+    expect(answers.every(Boolean)).toBe(true)
+    await Promise.all(clients.map((client) => client.end()))
+  })
+
+  it('keeps a transaction whole while another client waits, and undoes one whose client left', async () => {
+    const [one, two] = await Promise.all([connect(), connect()])
+    await one.query('BEGIN')
+    let answered = false
+    const waiting = two.query('SELECT count(*) FROM orders').then((result) => ((answered = true), result))
+    await one.query('SELECT 1')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(answered).toBe(false)
+    // An error leaves the transaction failed; the client goes without ending it.
+    await expect(one.query('SELECT nope FROM orders')).rejects.toThrow('column "nope" does not exist')
+    await one.end()
+    expect((await waiting).rows).toEqual([{ count: '60' }])
+    await two.end()
+  })
+
+  it('refuses writes', async () => {
+    const client = await connect()
+    await expect(client.query('DELETE FROM orders')).rejects.toThrow('Sosie is read-only.')
+    await client.end()
+  })
+
+  it('stops at once on Ctrl+C, a statement that never ends running', async () => {
+    const client = await connect()
+    client.query('SELECT count(*) FROM generate_series(1, 100000000000)').catch(() => {})
+    await new Promise((r) => setTimeout(r, 500))
+    const before = Date.now()
+    expect(await stop(sosie.child)).toBe(0)
+    expect(Date.now() - before).toBeLessThan(5000)
+    expect(readdirSync(join(home, 'running'))).toEqual([])
+  })
+
+  it('starts again without asking or fetching', async () => {
+    writeFileSync(asked, '')
+    const again = await start({ SOSIE_HOME: home, npm_execpath: npm }, folder, '\n')
+    expect(again.stdout()).not.toContain('Download it?')
+    expect(readFileSync(asked, 'utf8')).toBe('')
+    await stop(again.child)
+  })
+
+  it('downloads nothing it was told not to, and says what npm said when it could not', () => {
+    const fresh = () => mkdtempSync(join(tmpdir(), 'sosie-sample-'))
+    writeFileSync(asked, '')
+    const no = run([], { SOSIE_HOME: fresh(), npm_execpath: npm }, folder, '\nn\n')
+    expect(no.status).toBe(1)
+    expect(no.stderr).toBe('  ✗ Nothing downloaded.\n')
+    expect(readFileSync(asked, 'utf8')).toBe('')
+    const failed = run([], { SOSIE_HOME: fresh(), npm_execpath: npm, NPM_FAILS: '1' }, folder, '\n\n')
+    expect(failed.status).toBe(1)
+    expect(failed.stderr).toBe('  ✗ npm could not fetch PGlite.\n    npm error code E404\n')
   })
 })
