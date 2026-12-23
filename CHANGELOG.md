@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+See Sosie work before giving it a connection string. Nothing in `sosie.yml` needs changing.
+
+- Without a `sosie.yml`, Enter alone at the first prompt starts Sosie on a sample shop. It shows one query's rows as the
+  database holds them and as an agent sees them, then serves the sample as any source: to `psql`, an app, and
+  `sosie mcp`. Nothing is written to the folder, and the sample is gone when Sosie stops.
+- The sample's database is PGlite, a Postgres that runs inside Node. It is no dependency, so installing Sosie takes what
+  it did: Sosie asks first, then has npm fetch the one version, checked by its hash, with no install script run. It is
+  10 MB, kept in `SOSIE_HOME/sample`.
+
 ## 0.6.2, 19 December 2026
 
 The packages hold 0.6.1's code; what changes is how a release reaches npm. Nothing in `sosie.yml` needs changing.

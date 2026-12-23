@@ -180,6 +180,9 @@ packages/
     serve.ts         each source on its port: the one given, or the next free from 7674 that no source was given
     allowed.ts       what each project's sources may send of the terminal's variables, as the developer allowed it
     listen.ts        whether an address is this machine's only, for the warning on host
+    sample.ts        the sample: PGlite fetched with npm, and the worker that runs it
+    sample-worker.ts the sample's thread: PGlite, and the bridge that lets Sosie's sessions take turns on it
+    sample-data.ts   the shop: its tables, its made-up people, and the first look's query
   */test/            each package's unit tests
 plugins/sosie/       the plugin: the MCP server, the skill, the hooks for Claude Code, Copilot CLI and VS Code
 test/
@@ -377,6 +380,29 @@ terminal closing, and `sosie mcp` skips, and removes, the entry of a process tha
 `kill -9` leaves its entry, and if another process takes its pid before `sosie mcp` looks, the entry stays until that
 process ends: the tools could then send an agent's request to whatever listens on that address. Start a Sosie again,
 or delete the file.
+
+### The sample
+
+Without a `sosie.yml`, Enter alone at the first prompt starts Sosie on a sample shop: nobody has to hand a connection
+string to a tool they have just met. It is an ordinary Postgres source, read with a login that can only select, so what
+it shows is what Sosie does. The rules are in the code (`orders.status` passes), and no file is read or written in the
+project.
+
+- **The database is [PGlite](https://github.com/electric-sql/pglite) 0.5.4**, PostgreSQL 18.3 compiled to WebAssembly:
+  one download for every platform, no container, and it runs as root, which `initdb` refuses. It would add a third to
+  every install, so it is no dependency. `sample.ts` asks, then writes a `package.json` and a lock file with the
+  version's hash to `SOSIE_HOME/sample`, and runs `npm ci --ignore-scripts` there. npm knows the machine's registry and
+  proxy, and refuses a package whose hash differs.
+- **It runs on a worker thread.** PGlite runs a statement on the thread that calls it, so a long one would hold Sosie's,
+  Ctrl+C included. Ending the worker ends the statement.
+- **Making the shop takes 3 s, starting a copy of it 0.3 s.** So one worker makes it, posts a compressed copy (4.5 MB,
+  kept beside PGlite) and ends; every start loads the copy, in memory. PGlite is not small once it runs: Sosie with the
+  sample takes about 700 MB, against 150 MB in front of a database of its own.
+- **PGlite is one session; Sosie opens one per client.** The bridge in `sample-worker.ts` has them take turns, from a
+  client's first message until Postgres is ready outside a transaction. Prepared statements outlive a turn, so each
+  client's get names of its own. A client idle in a transaction for 10 s while others wait is disconnected. PGlite's own
+  socket server mixes the messages of parallel clients, and lost their portals in trials.
+- **Its store is its own** (`SOSIE_HOME/sample/store`), so `sosie scan` does not look for the shop's people.
 
 ## `sosie.yml`
 

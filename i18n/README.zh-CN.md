@@ -31,10 +31,13 @@ Sosie 已发布到 npm，包名为 [`@sosie/cli`](https://www.npmjs.com/package/
 npx @sosie/cli
 ```
 
+**只想先看看？** 在第一个提示处直接按回车。Sosie 会以内存中的示例商店启动，把同样的几行数据按数据库中的原样和智能体看到的样子分别展示，并给出一个可供查询的地址。它只需从 npm 下载一次 10 MB 的 Postgres，不会在你的文件夹里写入任何内容。
+
 第一次运行时，Sosie 会在不回显的输入提示中询问第一个数据源的连接字符串，然后写入一个 `sosie.yml`，其中只记下存放它的变量名，从不写入连接字符串本身：
 
 ```
   No sosie.yml here yet: one, with the first database or API Sosie reads.
+  Just looking? Press Enter, and Sosie starts on a sample database instead.
 
   Its connection string, or the API's URL (hidden):
   ✓ A Postgres database: db.internal:5432/app

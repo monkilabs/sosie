@@ -24,6 +24,7 @@
     "release": "node scripts/release.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.4",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@types/node": "^26.6.5",

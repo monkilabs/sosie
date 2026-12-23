@@ -263,6 +263,12 @@ kbd {
   justify-content: center;
   align-items: center;
 }
+.hero__try {
+  margin-top: 18px;
+  color: var(--text-2);
+  font-size: 0.95rem;
+}
+
 .hero__note {
   margin-top: 14px;
   color: var(--text-3);

@@ -187,3 +187,36 @@ describe('a SQL Server connection string', () => {
     expect(() => upstreamUrl(named)).not.toThrow(/secret/)
   })
 })
+
+describe('the sample, where it can start instead', () => {
+  /** What starting Sosie without a sosie.yml asks, answered with these lines. */
+  async function first(lines: string[], sample: boolean) {
+    const file = join(mkdtempSync(join(tmpdir(), 'sosie-init-')), 'sosie.yml')
+    const input = new PassThrough()
+    const output = new PassThrough()
+    let shown = ''
+    output.on('data', (d) => (shown += d))
+    const done = init(file, { input, output }, sources, { sample })
+    input.write(lines.map((l) => `${l}\n`).join(''))
+    return { written: await done.catch((error: Error) => error), shown, wrote: existsSync(file) }
+  }
+
+  it('is offered, and asked for by Enter alone, which writes nothing', async () => {
+    const { written, shown, wrote } = await first([''], true)
+    expect(shown).toContain('Just looking? Press Enter, and Sosie starts on a sample database instead.')
+    expect(written).toBeUndefined()
+    expect(wrote).toBe(false)
+  })
+
+  it('does not stand in the way of a connection string', async () => {
+    const { written, wrote } = await first(['postgres://kim@db.internal/shop', '', ''], true)
+    expect(written).toMatchObject({ name: 'shop' })
+    expect(wrote).toBe(true)
+  })
+
+  it('is not offered by sosie init, whose Enter alone is no URL', async () => {
+    const { written, shown } = await first(['', '', ''], false)
+    expect(shown).not.toContain('Just looking?')
+    expect((written as Error).message).toBe('Nothing written.')
+  })
+})
