@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0, 23 December 2026
 
 See Sosie work before giving it a connection string. Nothing in `sosie.yml` needs changing.
 
