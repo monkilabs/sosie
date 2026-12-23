@@ -327,8 +327,9 @@ substituted, links an API returns, and transcripts kept afterwards.
 - **An agent hunting for secrets on the same machine.** An agent runs as the
   developer's user, so it can read files and processes that user can. Run
   Sosie on another host, with the credentials only there, and give the agent
-  only Sosie's address. The plugin's skill tells the agent never to look for
-  them; that is advice a working agent follows, not a wall.
+  only Sosie's address; the site's *Over Tailscale* page has the steps, tested.
+  The plugin's skill tells the agent never to look for them; that is advice a
+  working agent follows, not a wall.
 - **Inference through filters.** A query filters on real data, so a careful
   sequence of queries can answer yes-or-no questions about it.
 - **Decoding by comparison.** A value a query computes is faked consistently,
