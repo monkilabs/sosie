@@ -70,7 +70,8 @@ sosie
 
 Sosie warns that the endpoint has no password: anyone who reaches that address can query it, and so can any web page a
 browser on that network opens, as the checks for `localhost` and another site's pages hold on `127.0.0.1` only. Keep it
-on a network only your team reaches, and no browser there.
+on a network only your team reaches, and no browser there. [Over Tailscale](../tailscale/) is one way to do that, step by
+step, with a rule that opens Sosie's port and nothing else.
 
 ## What stays on your machine
 

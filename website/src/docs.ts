@@ -17,5 +17,6 @@ export const DOCS = [
     { path: 'docs/configuration/', file: 'configuration', title: 'Configuration' },
     { path: 'docs/mcp-and-scan/', file: 'mcp-and-scan', title: 'MCP and scan' },
     { path: 'docs/security/', file: 'security', title: 'Security' },
+    { path: 'docs/tailscale/', file: 'tailscale', title: 'Over Tailscale' },
   ] },
 ];
