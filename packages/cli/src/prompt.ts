@@ -10,7 +10,10 @@ export function prompt(question: string, input: Input, output: NodeJS.WritableSt
   return ask(question, input, output, false)
 }
 
-/** Inputs whose last line ended on a CR at the end of a chunk: an LF that comes first next is the same line end's. */
+/**
+ * Inputs whose last line ended on a CR at the end of a chunk: an LF that comes first next is the same line end's.
+ * Not a raw terminal's: there a CR is all of an Enter, and the LF that comes next is the next question's own.
+ */
 const endedOnCr = new WeakSet<Input>()
 
 function ask(question: string, input: Input, output: NodeJS.WritableStream, hidden: boolean): Promise<string> {
@@ -43,7 +46,7 @@ function ask(question: string, input: Input, output: NodeJS.WritableStream, hidd
       }
       for (let i = 0; i < text.length; i++) {
         const ch = text[i]!
-        if (ch === '\r' && i === text.length - 1) endedOnCr.add(input)
+        if (ch === '\r' && i === text.length - 1 && !raw) endedOnCr.add(input)
         if (ch === '\r' || ch === '\n') return finish(undefined, text.slice(i + (ch === '\r' && text[i + 1] === '\n' ? 2 : 1)))
         if (ch === '\u0003') return finish(new Error('Cancelled.'))
         if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1)
