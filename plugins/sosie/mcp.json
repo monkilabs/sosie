@@ -4,7 +4,7 @@
     "sosie": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@sosie/cli@0.7.0", "mcp"]
+      "args": ["-y", "@sosie/cli@0.7.1", "mcp"]
     }
   }
 }

@@ -921,7 +921,8 @@ describe('sosie on the sample database', () => {
   )
   const home = mkdtempSync(join(tmpdir(), 'sosie-sample-'))
   const folder = mkdtempSync(join(tmpdir(), 'sosie-nothing-'))
-  const PEOPLE = /Lindqvist|Okafor|Marchetti|Haddad|lindqvist\.example|\+46 70/
+  // The phone in full: a fake keeps the country code, so 1 in 100 Swedish ones starts +46 70 by chance.
+  const PEOPLE = /Lindqvist|Okafor|Marchetti|Haddad|lindqvist\.example|\+46 70 555 01 42/
   let sosie: Awaited<ReturnType<typeof start>>
 
   beforeAll(async () => {

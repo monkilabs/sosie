@@ -111,6 +111,17 @@ describe('the prompt', () => {
     expect(await third).toBe('SHOP_URL')
   })
 
+  it('takes one Enter after a hidden prompt: raw, a terminal sends it as a CR, and then as an LF', async () => {
+    const { input, output } = terminal()
+    const hidden = hiddenPrompt('Connection string (hidden): ', input, output)
+    input.write('\r')
+    expect(await hidden).toBe('')
+    const answer = prompt('Download it? (Y/n) ', input, output)
+    input.write('\n')
+    input.write('a second Enter\n')
+    expect(await answer).toBe('')
+  })
+
   it('takes what came before input ends without a newline, and fails on an end with nothing', async () => {
     const input = new PassThrough()
     const answer = prompt('? ', input, new PassThrough())

@@ -1,6 +1,6 @@
 {
   "name": "@sosie/core",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "The core of Sosie: rules, fakes, the mapping store, scan and MCP. It knows no source.",
   "keywords": [
     "ai",

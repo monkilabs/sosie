@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1, 24 December 2026
+
+One Enter is enough at every question. Nothing in `sosie.yml` needs changing.
+
+- After the hidden prompt, Sosie dropped the next Enter pressed on its own. At *Download it? (Y/n)*, the sample's
+  question in 0.7.0, one Enter did nothing, and Sosie seemed to hang until a second one.
+
 ## 0.7.0, 24 December 2026
 
 See Sosie work before giving it a connection string. Nothing in `sosie.yml` needs changing.
