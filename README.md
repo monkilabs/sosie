@@ -11,6 +11,8 @@
 
 **Your AI agent sees a double of your data. Never the real thing.**
 
+![One query's rows twice: as the database holds them, and as the agent sees them through Sosie. Kim Lindqvist is Isaac Homenick V in both orders.](assets/sosie-double.png)
+
 Sosie sits between your data and your AI agent. The agent, your app and its
 tools query it as they would the real thing, and every value comes back as a
 realistic fake. The same real value is always the same fake, so joins hold and
@@ -22,15 +24,13 @@ credentials and hostnames stay on your side.
 
 **[Docs and the full story: monkilabs.github.io/sosie](https://monkilabs.github.io/sosie/)**
 
-## Status
-
-Sosie is on npm as [`@sosie/cli`](https://www.npmjs.com/package/@sosie/cli). It works end to end in front of
-PostgreSQL 15 to 18, MySQL 8.4 and 9, MongoDB 6.0 to 8.0, SQL Server 2019 to 2025, REST APIs and GraphQL APIs, on Node 26 and 24. The [MVP](docs/mvp.md), the
-[high-level design](docs/hld.md) and the [low-level design](docs/lld.md) say what it does and how.
-
 ## How it works
 
-In your project's folder, in your own terminal, not the agent's:
+Paste this into your agent, and it walks you through the setup without ever asking for a password:
+
+> Set up Sosie with me by following https://monkilabs.github.io/sosie/llms.txt
+
+Or do it yourself. In your project's folder, in your own terminal, not the agent's:
 
 ```sh
 npx @sosie/cli
@@ -197,6 +197,12 @@ next session tells you if a real value reached it.
 The plugin starts no Sosie and holds no credentials: Sosie still starts in your
 own terminal, in the project's folder, as above. [Its README](plugins/sosie/README.md)
 says what it runs, and what its hooks read and write.
+
+## Status
+
+Sosie is on npm as [`@sosie/cli`](https://www.npmjs.com/package/@sosie/cli). It works end to end in front of
+PostgreSQL 15 to 18, MySQL 8.4 and 9, MongoDB 6.0 to 8.0, SQL Server 2019 to 2025, REST APIs and GraphQL APIs, on Node 26 and 24. The [MVP](docs/mvp.md), the
+[high-level design](docs/hld.md) and the [low-level design](docs/lld.md) say what it does and how.
 
 ## Good to know
 
