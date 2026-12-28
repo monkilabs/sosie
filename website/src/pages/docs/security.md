@@ -13,7 +13,7 @@ Real values reaching a model through normal agent work:
 - **Error messages**, which can quote values from your rows: scrubbed, or reduced to their code.
 - **Queries echoed back** with the real values Sosie substituted: the client sees the fakes it sent.
 - **Links an API returns**: they point at Sosie, with nothing real in them.
-- **Transcripts kept afterwards**: `sosie scan` proves none holds a real value.
+- **Transcripts kept afterwards**: `sosie scan` finds the real values that reached one, [within its limits](../mcp-and-scan/#what-it-cannot-find).
 
 And it keeps the source safe: a read-only login and session, a statement timeout and a row cap protect the database;
 only `GET`, `HEAD` and GraphQL queries reach an API.
@@ -22,8 +22,9 @@ only `GET`, `HEAD` and GraphQL queries reach an API.
 
 - **An agent hunting for secrets on the same machine.** An agent runs as your user, so it can read the files and
   processes your user can, Sosie's store and environment among them. See [where to run it](#where-to-run-it).
-- **Inference through filters.** A query filters on the real data, so a careful sequence of queries can answer
-  yes-or-no questions about it.
+- **Guessing through filters.** A query filters on the real data, so `WHERE id = 7 AND email LIKE 'k%'` answers a
+  yes-or-no question about it. An agent that asks many of them can work out a value, letter by letter. Normal work does
+  not do that, and no other place to run Sosie prevents it.
 - **Decoding by comparison.** A value a query computes is faked consistently, so an agent set on it can compute fakes
   of values it chose (`chr(65)`) beside fakes of real ones (`substr(email, 1, 1)`) and match them. Like filters, this
   takes a deliberate sequence of queries, not normal work.
@@ -51,8 +52,9 @@ only `GET`, `HEAD` and GraphQL queries reach an API.
 
 On your own machine, Sosie keeps real values out of what the agent is shown, which is what normal agent work needs.
 
-When an agent must not be able to reach the data at all, run Sosie on another host, with the credentials only there,
-and give the agent only Sosie's address:
+When an agent must not be able to reach the credentials or the store, run Sosie on another host, with the credentials only
+there, and give the agent only Sosie's address. It then has no way around Sosie. It can still [guess through
+filters](#what-it-does-not-protect-against), as it can anywhere:
 
 ```yaml
 # sosie.yml on the host that holds the credentials

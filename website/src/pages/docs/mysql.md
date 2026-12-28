@@ -16,8 +16,11 @@ sources:
     upstream: ${APP_URL}
 ```
 
+Then start Sosie, and paste `mysql://readonly:…@db.internal:3306/app` when it asks. Or set the variable first:
+
 ```sh
-export APP_URL='mysql://readonly:…@db.internal:3306/app'
+# Paste it and press Enter. It isn't shown, and doesn't go into your shell history
+read -rs APP_URL && export APP_URL
 npx @sosie/cli
 ```
 

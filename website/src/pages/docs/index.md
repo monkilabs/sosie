@@ -7,7 +7,7 @@ lead: From nothing installed to your agent's first faked query in under a minute
 
 ## Just looking?
 
-Run `npx @sosie/cli` in any folder and press Enter at the first prompt. Sosie starts on a sample shop: customers,
+Run `npx -y @sosie/cli` in any folder and press Enter at the first prompt. Sosie starts on a sample shop: customers,
 products and orders, every person in it made up. It shows one query twice, as the database answers it and as your agent
 would see it:
 
@@ -44,20 +44,22 @@ gone when you stop Sosie. Delete `~/.sosie/sample` to remove the rest.
 Run it in your project's folder, in a terminal of yours, not the agent's: the connection string is for Sosie only.
 
 ```sh
-npx @sosie/cli
+npx -y @sosie/cli
 ```
+
+`-y` lets npm download Sosie without asking, so the first thing you are asked for is Sosie's own hidden prompt.
 
 The first time, there is no `sosie.yml` yet: Sosie asks for your first source at a hidden prompt, and writes one.
 
 ```
-  No sosie.yml here yet: one, with the first database or API Sosie reads.
+  No sosie.yml here yet. Let's write one: which database or API should Sosie read?
   Just looking? Press Enter, and Sosie starts on a sample database instead.
 
   Its connection string, or the API's URL (hidden):
-  ✓ A Postgres database: db.internal:5432/app
+  That is a Postgres database: db.internal:5432/app
   A name for it (app):
   The variable to keep it in (APP_URL):
-  ✓ Wrote sosie.yml: app, its upstream read from ${APP_URL}, never written there. Commit it.
+  ✓ Wrote sosie.yml. It names APP_URL, never the string itself, so commit it.
     Set APP_URL in your terminal, and Sosie starts without asking for it.
 
   ✓ app  db.internal:5432/app, read-only: 42 tables, 3 views
@@ -77,8 +79,17 @@ sources:
     upstream: ${APP_URL}
 ```
 
-Commit it. Next time, set `APP_URL` in your terminal, or type the string at the prompt again. It is never an argument:
-arguments show in shell history and the process list, where an agent can read them.
+Commit it. Next time, paste the string at the prompt again, or set `APP_URL` first, in a way that keeps it out of your
+shell history:
+
+```sh
+# Paste it and press Enter. It isn't shown, and doesn't go into your shell history
+read -rs APP_URL && export APP_URL
+npx @sosie/cli
+```
+
+It is never an argument: arguments show in shell history and the process list, where an agent can read them. Is it in a
+`.env` file already? Sosie does not read those: [load it into your terminal](./configuration/#credentials).
 
 ### Every source of the project
 
@@ -158,7 +169,8 @@ sources:
 ```
 
 At the top, a rule holds for every source that has the table; under a source, for that one.
-[Configuration](./configuration/) has every rule.
+Then stop Sosie with Ctrl+C and start it again: it reads the file when it starts. [Configuration](./configuration/) has
+every rule.
 
 ## 5. Check the transcripts
 
@@ -172,7 +184,18 @@ npx @sosie/cli scan ~/.claude/projects
   ✓ No real values found in 412 files.
 ```
 
-It exits 1 when it finds a real value, so CI can run it.
+It exits 1 when it finds a real value. Run it on the machine Sosie ran on: it compares with the values Sosie faked there.
+[What it can't find](./mcp-and-scan/#what-it-cannot-find) is worth knowing.
+
+## For the whole team
+
+Each developer can run a Sosie of their own. `sosie.yml` is in the repository, so everybody has the same sources and rules.
+The fakes differ from machine to machine, though: each Sosie makes its own key, so Kim is one person on your screen and
+another on your colleague's.
+
+To give everybody the same fakes, and to keep the credentials off their machines, run one Sosie on a host that your team
+can reach. [Where to run it](./security/#where-to-run-it) shows how, and what to be careful about: its address has no
+password. `sosie mcp` and the plugin find only a Sosie on their own machine, so agents use the address itself there.
 
 ## Install it once
 
@@ -186,8 +209,9 @@ Then the command is just `sosie`: `sosie`, `sosie init`, `sosie mcp` and `sosie 
 
 - **Order and ranges follow the real values.** `ORDER BY id` sorts by the real ids, so the fakes come back out of
   order; `WHERE total > 100` compares real totals.
-- **Values a query computes are faked by type.** `length(email)` or `max(id)` are not the length or maximum of the
-  fakes. `count(…)` passes unchanged.
+- **Values a query computes are fakes too.** `sum(total)`, `avg(total)` and `max(id)` come back as fakes, which add up to
+  nothing. `count(…)` is real.
+- **`EXPLAIN` is refused,** because a plan shows the real values. Read your query plans without Sosie.
 - **Partial matches do not find fakes.** `LIKE '%van%'` filters the real values, so a piece of a fake finds nothing.
 - **Binary results** (asyncpg, pgx, JDBC) are the fakes written as Postgres would send them. A type Sosie cannot write
   that way (`regclass`, `money`, composites, ranges) is refused in binary, with an error that names it.

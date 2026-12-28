@@ -2,7 +2,7 @@
 layout: ../../layouts/Docs.astro
 title: Over Tailscale
 description: Run Sosie on a machine of its own and let agents reach only its port, over Tailscale - the access rule, a test that guards it, and what the setup does not cover.
-lead: When an agent must not be able to reach the data at all, run Sosie on another machine and open one port to it.
+lead: When an agent must have no way around Sosie, run Sosie on another machine and open one port to it.
 ---
 
 On your own machine, an agent runs as your user and can read what you can, the connection string included. Here the

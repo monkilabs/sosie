@@ -68,11 +68,24 @@ shell history and in the process list, where an agent can read them. `sosie.yml`
 `${NAME}`, and Sosie reads it from the terminal it starts in, or asks for it at a hidden prompt. The names are yours:
 reuse what your app already has.
 
+The prompt is the simplest way. To set a variable yourself, keep the value out of your shell history as well: a line such
+as `export SHOP_DATABASE_URL='postgres://…'` goes into it.
+
 ```sh
-export SHOP_DATABASE_URL='postgres://readonly:…@db.internal:5432/shop'
-export BILLING_TOKEN='…'
+# Paste it and press Enter. It isn't shown, and doesn't go into your shell history
+read -rs SHOP_DATABASE_URL && export SHOP_DATABASE_URL
 npx @sosie/cli
 ```
+
+Sosie does not read `.env` files. If yours holds the variables already, load it into the terminal you start Sosie in:
+
+```sh
+set -a; . ./.env; set +a
+npx @sosie/cli
+```
+
+An agent that works in the same folder can read that file too. If it should not have the credentials, keep them out of
+the project.
 
 Only `upstream` and the values of `headers` read variables. `upstream` is always one whole variable, never a URL
 written out, not even in part: Sosie refuses one, so a file an agent can edit never names a host. A header may hold
@@ -161,11 +174,11 @@ a typo. `entity.*` holds for the fields such a source meets later too.
 | Command | What it does |
 | --- | --- |
 | `sosie` | Start every source `sosie.yml` names. Without a `sosie.yml`, in a terminal, `sosie init` first |
-| `sosie init` | Write `sosie.yml` with your first source, its connection string asked for at a hidden prompt |
+| `sosie init` | Write `sosie.yml` with your first source, its connection string asked for at a hidden prompt, and do not start |
 | `sosie mcp` | An MCP server over stdio, for every running Sosie |
 | `sosie scan <path>…` | Search files and folders for real values; exit 1 if one is found |
 
-`--help` and `--version` are the only flags. Exit codes: `0`; `1` for a failure (a problem in `sosie.yml`, a source
+`sosie help scan` explains one command. `--help` and `--version` are the only flags. Exit codes: `0`; `1` for a failure (a problem in `sosie.yml`, a source
 that cannot connect, a port in use, a real value found by `scan`); `2` for a usage error.
 
 `sosie init` asks for the first source's connection string, says what it found there, and asks for a name for the

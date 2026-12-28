@@ -665,7 +665,8 @@ punctuation around them, and compares every run of one to four words, by
 keyed hash, with the store's real values. Only distinctive values are looked
 for: values of text, numbers, uuids, IP addresses and ObjectIds (never a boolean, an enum, a date or bytes), of one to four
 words and at least four characters, and numbers of six digits or more, so years, ports and line numbers are not
-findings. A line is one finding however many values it holds; a symbolic link inside a folder is not followed. A run that is also
+findings. A phone number (8 to 15 digits, after a `+` or in three groups or more) is stored and compared by its digits,
+in up to eight groups, as it may be written in any way; a plain number is not compared with it by a run of several. A line is one finding however many values it holds; a symbolic link inside a folder is not followed. A run that is also
 a fake is not counted: it is what the agent was shown. An API's own words in
 paths and query names are structure, and not looked for; nor is a JSON key a query built that looks like a word
 (`paid`, a key of `json_object_agg(status, n)`), nor a real value that is a name in the
@@ -679,16 +680,16 @@ a common word held as text rather than an enum (a role `admin`, a status
 finding: such a field belongs under `pass` in `sosie.yml`, and a field that
 passes is neither stored nor looked for. A finding from a domain of no entity
 (`*.error`, an error's body) cannot pass: it may be any value an API quotes. It never prints the real value, and
-exits 1 if it finds one, so CI can run it.
+exits 1 if it finds one.
 
 ```
-  ✗ /home/kim/.claude/projects/app/2026-11-02.jsonl:1203  a real value from format:email
+  ✗ /home/kim/.claude/projects/app/2026-11-02.jsonl:1203  a real value from email fields
   1 real value found in 412 files.
 ```
 
 Each path is printed in full. The plugin reads these lines, so their form is an interface: `✗ <file>:<line>  a real
 value from <domain>`. The domain is where the store keeps the value: a field's id (`users.id`), a format's
-(`format:email`, shared by every field of that format), `objectid`, or `computed:<type>`. Two domains that hold the
+(`format:email`, shared by every field of that format, printed as `email fields`), `objectid`, or `computed:<type>`. Two domains that hold the
 same value name whichever the index met last.
 
 ## Core: `sosie mcp`

@@ -22,7 +22,16 @@ npm run build
 node packages/cli/dist/cli.js     # the Sosie you just built
 ```
 
-`npm run check` runs the type check and every test. It starts Postgres, MySQL and MongoDB by itself. SQL Server's tests run only when `SOSIE_TEST_SQLSERVER_URL` names a server. The other variables are in the README, under [Develop](README.md#develop).
+`npm run check` runs the type check and every test. It starts Postgres, MySQL and MongoDB by itself, from their own binaries, which it downloads the first time. The `psql` tests run when `psql` is on the PATH, or at `PSQL`.
+
+To use servers of your own, set a variable to a superuser's connection string. The tests create a database and a login there, and drop both when they end:
+
+| Variable | Without it |
+| --- | --- |
+| `SOSIE_TEST_DATABASE_URL` | An embedded PostgreSQL 18 |
+| `SOSIE_TEST_MYSQL_URL` | MySQL 8.4 |
+| `SOSIE_TEST_MONGODB_URL` | MongoDB 8 |
+| `SOSIE_TEST_SQLSERVER_URL`, as `sa` | SQL Server's tests don't run, because it needs a container |
 
 ## Where things are
 

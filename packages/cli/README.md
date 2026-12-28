@@ -7,24 +7,23 @@
 
 **Your AI agent sees a double of your data. Never the real thing.**
 
-Sosie is a read-only endpoint in front of your Postgres, MySQL or MongoDB
-database, or your team's own REST or GraphQL API, that fakes every value. Your
-agent, your app and `psql`, `mysql`, `mongosh` or `curl` query it as they would
-the real thing; the same real value is always the same fake, so joins hold and a
-value the agent saw finds its record again.
+Sosie is a proxy that runs on your machine. You give your agent Sosie's address instead of your database's or API's, and
+every value it reads comes back as a realistic fake. The same real value is always the same fake, so joins still work,
+and code written against the fakes runs unchanged on the real data. It works with PostgreSQL, MySQL, MongoDB, SQL
+Server, REST and GraphQL, and only reads.
 
-In your project's folder, in your own terminal, not the agent's:
+Run it in your own terminal, not the agent's:
 
 ```sh
-npx @sosie/cli
+npx -y @sosie/cli
 ```
 
-**Just looking?** Press Enter at the first prompt, and Sosie starts on a sample shop in memory instead. It fetches a
-10 MB Postgres from npm once, and writes nothing to your folder.
+**Just looking?** Press Enter at the first prompt, and Sosie starts on a sample shop. It asks before it downloads a small
+Postgres (10 MB, once), and writes nothing to your folder.
 
-The first time, it asks for your first source's connection string at a hidden prompt and writes `sosie.yml`, the only
-configuration there is. It names every source of the project, a database or an API, and the variable that holds each
-one's connection string, never the string:
+**Your own data?** Run it in your project's folder, and paste your connection string at the hidden prompt. Sosie prints an
+address to use in its place, and writes `sosie.yml`, its one settings file. That names the variable that holds the
+string, never the string itself:
 
 ```yaml
 sources:
@@ -40,11 +39,14 @@ One Sosie serves them all, each at an address of its own.
 
 | Command | What it does |
 | --- | --- |
-| `sosie` | Start every source `sosie.yml` names; without one, write it first, or start on a sample |
-| `sosie init` | Write `sosie.yml`, with the first source |
-| `sosie mcp` | MCP server over stdio, for every running `sosie` |
-| `sosie scan <path>…` | Search files and folders for real values; exit 1 if one is found |
+| `sosie` | Starts Sosie. The first time, it asks what to read, or shows you the sample |
+| `sosie init` | Only writes `sosie.yml` |
+| `sosie mcp` | The MCP server that an assistant runs |
+| `sosie scan <path>` | Searches transcripts and logs for real values that Sosie has faked |
 
-PostgreSQL 15 to 18, MySQL 8.4 and 9, MongoDB 6.0 to 8.0, REST and GraphQL APIs; Node 24 or 26.
+PostgreSQL 15 to 18, MySQL 8.4 and 9, MongoDB 6.0 to 8.0, SQL Server 2019 to 2025, REST and GraphQL APIs; Node 24 or 26.
+
+**It is no wall against an agent that sets out to guess.** Filters run on the real data, so many yes-or-no queries can
+work out a value. [What it protects against, and what it doesn't](https://monkilabs.github.io/sosie/docs/security/).
 
 The [docs](https://monkilabs.github.io/sosie/docs/) say more, and the [repository](https://github.com/monkilabs/sosie) has the code.
