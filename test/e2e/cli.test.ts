@@ -239,7 +239,7 @@ describe('sosie', () => {
     const leak = await watched(['scan', dir], { SOSIE_HOME: home })
     expect(leak.status).toBe(1)
     // Zephyrine is also a key in a profile, so the first real value found on the line may be either.
-    expect(leak.stdout).toMatch(new RegExp(`✗ ${join(dir, 'leak.md')}:2  a real value from (format:full_name|users\\.profile\\.\\$\\.\\*key)\n`))
+    expect(leak.stdout).toMatch(new RegExp(`✗ ${join(dir, 'leak.md')}:2  a real value from (full_name fields|users\\.profile\\.\\$\\.\\*key)\n`))
     expect(leak.stdout).toContain('1 real value found in 2 files.')
     expect(leak.stdout).not.toContain('Zephyrine')
   })
@@ -614,7 +614,7 @@ describe('sosie, upgraded from 0.3', () => {
     const dir = project('pass: [orders.status]\n')
     const sosie = await start({ APP_URL: undefined, SOSIE_HOME: home }, dir, `${inject('upstream')}\napp\n\n`)
     try {
-      expect(sosie.stdout()).toContain('  sosie.yml names no sources yet: the first, a database or an API.')
+      expect(sosie.stdout()).toContain('  sosie.yml names no sources yet: which database or API should Sosie read?')
       expect(sosie.stdout()).toContain('✓ Every value is faked; 1 field passes (sosie.yml)')
       expect(readFileSync(join(dir, 'sosie.yml'), 'utf8')).toBe('pass: [orders.status]\n\nsources:\n  app:\n    upstream: ${APP_URL}\n')
     } finally {
@@ -632,10 +632,10 @@ describe('sosie, in a terminal', () => {
     const sosie = await start({ SHOP_URL: undefined, SOSIE_HOME: home }, dir, `${inject('upstream')}\nshop\n\n`)
     try {
       const out = sosie.stdout()
-      expect(out).toContain('  No sosie.yml here yet: one, with the first database or API Sosie reads.')
-      expect(out).toMatch(/ {2}Its connection string, or the API's URL \(hidden\): \n {2}✓ A Postgres database: 127\.0\.0\.1:\d+\/sosie_test_\w+\n/)
-      expect(out).toContain('✓ Wrote sosie.yml: shop, its upstream read from ${SHOP_URL}, never written there. Commit it.')
-      expect(out).not.toContain('SHOP_URL (hidden)')
+      expect(out).toContain("  No sosie.yml here yet. Let's write one: which database or API should Sosie read?")
+      expect(out).toMatch(/ {2}Its connection string, or the API's URL \(hidden\): \n {2}That is a Postgres database: 127\.0\.0\.1:\d+\/sosie_test_\w+\n/)
+      expect(out).toContain('✓ Wrote sosie.yml. It names SHOP_URL, never the string itself, so commit it.')
+      expect(out).not.toContain('SHOP_URL is not set')
       expect(out).not.toContain('Start Sosie with npx @sosie/cli.')
       expect(out).toMatch(/✓ shop {2}127\.0\.0\.1:\d+\/sosie_test_\w+, read-only: 6 tables, 2 views/)
       expect(out + sosie.stderr()).not.toContain('reader')
@@ -653,7 +653,7 @@ describe('sosie, in a terminal', () => {
       const out = sosie.stdout()
       // B_TOKEN is set: only the two that are not are asked for. Then whether b may send it, as it never has.
       expect(out).toMatch(
-        /^ {2}A_URL \(hidden\): \n {2}B_URL \(hidden\): \n {2}! sosie\.yml has a source send a variable it has not sent to its upstream before:\n {4}b sends B_TOKEN, in Authorization, to 127\.0\.0\.1:\d+\/v1 \(B_URL\)\.\n {2}Send it\? \(y\/N\) \n {2}✓ a {2}/,
+        /^ {2}A_URL is not set in this terminal\. Its value \(hidden\): \n {2}B_URL is not set in this terminal\. Its value \(hidden\): \n {2}! sosie\.yml has a source send a variable it has not sent to its upstream before:\n {4}b sends B_TOKEN, in Authorization, to 127\.0\.0\.1:\d+\/v1 \(B_URL\)\.\n {2}Send it\? \(y\/N\) \n {2}✓ a {2}/,
       )
       expect(out).toMatch(/✓ a {2}127\.0\.0\.1:\d+\/sosie_test_\w+, read-only: 6 tables, 2 views/)
       expect(out).toMatch(/✓ b {2}127\.0\.0\.1:\d+\/v1, read-only: no OpenAPI document/)
@@ -665,7 +665,7 @@ describe('sosie, in a terminal', () => {
     }
     const closed = run([], { APP_URL: undefined, SOSIE_HOME: home }, project(ONE()), '')
     expect(closed.status).toBe(2)
-    expect(closed.stdout).toBe('  APP_URL (hidden): \n')
+    expect(closed.stdout).toBe('  APP_URL is not set in this terminal. Its value (hidden): \n')
     expect(closed.stderr).toBe('  ✗ No input.\n')
   })
 
@@ -674,7 +674,7 @@ describe('sosie, in a terminal', () => {
     const wrote = run(['init'], { SOSIE_HOME: home }, dir, 'postgres://kim:secret@db.internal/shop\n\n\n')
     expect(wrote.status).toBe(0)
     expect(wrote.stdout).toContain(
-      '✓ Wrote sosie.yml: shop, its upstream read from ${SHOP_URL}, never written there. Commit it.\n    Set SHOP_URL in your terminal, and Sosie starts without asking for it.\n    Start Sosie with npx @sosie/cli.\n',
+      '✓ Wrote sosie.yml. It names SHOP_URL, never the string itself, so commit it.\n    Set SHOP_URL in your terminal, and Sosie starts without asking for it.\n    Start Sosie with npx @sosie/cli.\n',
     )
     expect(wrote.stdout + wrote.stderr).not.toContain('secret')
     expect(readFileSync(join(dir, 'sosie.yml'), 'utf8')).toContain('\nsources:\n  shop:\n    upstream: ${SHOP_URL}\n')
@@ -781,7 +781,7 @@ describe('sosie, when something is wrong', () => {
     const result = run([], { APP_URL: inject('upstream'), SOSIE_HOME: home }, project(`pass: [contacts.region]\n${ONE('    pass: [users.citi]\n')}`))
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('✗ sosie.yml: sources.app: users.citi is not a field. Did you mean users.city?')
-    expect(result.stderr).toContain('✗ sosie.yml: contacts.region is not a table of any source.')
+    expect(result.stderr).toContain('✗ sosie.yml: contacts.region names no table of any source.')
   })
 
   it('names a misspelt sources key, and never writes a second one', () => {
@@ -872,37 +872,70 @@ describe('sosie, when something is wrong', () => {
     for (const flag of ['--help', '-h']) {
       const help = run([flag])
       expect(help.status, flag).toBe(0)
-      expect(help.stdout, flag).toContain('sosie init            Write sosie.yml, with the first source.')
+      expect(help.stdout, flag).toContain('sosie init            Write sosie.yml, and do not start.')
     }
     // The version, even before a command: sosie -v mcp prints it, and serves nothing.
-    for (const args of [['--version'], ['-v'], ['-v', 'mcp']]) {
+    for (const args of [['--version'], ['-v'], ['-v', 'mcp'], ['version']]) {
       const version = run(args)
       expect(version.status, args.join(' ')).toBe(0)
       expect(version.stdout, args.join(' ')).toBe(`${VERSION}\n`)
     }
-    const serve = run(['serve'])
-    expect(serve.status).toBe(2)
-    expect(serve.stderr).toMatch(/^Unknown command: serve\n\nSosie: your AI agent sees a double of your data\. Never the real thing\.\n\nUsage:\n/)
-    const flag = run(['--nope'])
-    expect(flag.status).toBe(2)
-    expect(flag.stderr).toMatch(/^Unknown option '--nope'\. .*\n\nSosie: your AI agent sees a double of your data\. Never the real thing\.\n\nUsage:\n/)
+    // Each command says what it does, by any of the ways people ask.
+    for (const command of ['init', 'mcp', 'scan']) {
+      const { status, stdout } = run([command, '--help'])
+      expect(status).toBe(0)
+      expect(stdout).toMatch(new RegExp(`^sosie ${command}`))
+      expect(run(['help', command]).stdout).toBe(stdout)
+    }
+    expect(run(['help']).stdout).toBe(run(['--help']).stdout)
+    expect(run(['scan', '--help']).stdout).toContain('Exits with 0 when it finds nothing, 1 when it finds a real value, 2 when it could not scan.')
+    const wrong: [string[], string][] = [
+      [['scna'], 'There is no command scna. Did you mean sosie scan? See sosie --help.'],
+      [['status'], 'There is no command status. See sosie --help.'],
+      [['--hlep'], 'There is no option --hlep. Did you mean --help? See sosie --help.'],
+      [['--nope=1'], 'There is no option --nope. See sosie --help.'],
+      [['scan'], 'Which files or folders? For example: sosie scan ~/.claude/projects'],
+    ]
+    for (const [args, said] of wrong) {
+      const result = run(args)
+      expect(result.status, args.join(' ')).toBe(2)
+      expect(result.stderr, args.join(' ')).toBe(`  ✗ ${said}\n`)
+    }
     const gone: [string[], string][] = [
-      [['--port', '7674'], '--port is in sosie.yml now: port, under a source.'],
-      [['--host=0.0.0.0'], '--host is in sosie.yml now: host.'],
-      [['--rules', 'rules.yml'], '--rules is in sosie.yml now: pass and format, in sosie.yml itself.'],
-      [['--max-rows=5'], '--max-rows is in sosie.yml now: max-rows.'],
-      [['--timeout', '5'], '--timeout is in sosie.yml now: timeout.'],
+      [['--port', '7674'], 'There is no --port: set port under a source in sosie.yml.'],
+      [['--host=0.0.0.0'], 'There is no --host: set host in sosie.yml.'],
+      [['--rules', 'rules.yml'], 'There is no --rules: write pass and format in sosie.yml.'],
+      [['--max-rows=5'], 'There is no --max-rows: set max-rows in sosie.yml.'],
+      [['--timeout', '5'], 'There is no --timeout: set timeout in sosie.yml.'],
     ]
     for (const [args, said] of gone) {
       const result = run(args)
       expect(result.status, args.join(' ')).toBe(2)
       expect(result.stderr, args.join(' ')).toBe(`  ✗ ${said}\n`)
     }
-    expect(run(['scan']).status).toBe(2)
     const nothing = run(['scan', '.'], { SOSIE_HOME: mkdtempSync(join(tmpdir(), 'sosie-empty-')) })
     expect(nothing.status).toBe(2)
-    expect(nothing.stderr).toContain('Nothing to compare with')
+    expect(nothing.stderr).toContain('Nothing to look for yet: Sosie has not faked any value on this machine.')
     expect(run(['scan', '/no/such/path'], { SOSIE_HOME: home }).stderr).toContain('No such file or folder: /no/such/path')
+  })
+})
+
+describe('a connection string given as an argument', () => {
+  it('is refused, never repeated, and told where it is now', () => {
+    for (const args of [
+      ['postgres://bob:hunter2@db.internal/app'],
+      ['init', 'mysql://bob:hunter2@db.internal/app'],
+      ['mongodb+srv://bob:hunter2@cluster.example/app'],
+      ['jdbc:sqlserver://db.internal:1433;databaseName=app;user=bob;password=hunter2'],
+      ['Server=db.internal;User Id=bob;Password=hunter2'],
+      ['--url=postgres://bob:hunter2@db.internal/app'],
+      ['https://bob:hunter2@api.internal/v1'],
+    ]) {
+      const { status, stdout, stderr } = run(args)
+      expect(status, args[0]).toBe(2)
+      expect(stderr).toContain('A connection string is never an argument: it is in your shell history now')
+      expect(stdout + stderr).not.toMatch(/hunter2|bob|db\.internal/)
+    }
   })
 })
 
@@ -964,7 +997,16 @@ describe('sosie on the sample database', () => {
   it('writes nothing to the folder it starts in, and keeps its people out of what scan looks for', () => {
     expect(readdirSync(folder)).toEqual([])
     writeFileSync(join(home, 'transcript.txt'), 'Kim Lindqvist, kim@lindqvist.example')
-    expect(run(['scan', join(home, 'transcript.txt')], { SOSIE_HOME: home }).stderr).toContain('Nothing to compare with')
+    expect(run(['scan', join(home, 'transcript.txt')], { SOSIE_HOME: home }).stderr).toContain('Nothing to look for yet: Sosie has only run on the sample here, and its people are made up.')
+  })
+
+  it('says so when another Sosie serves a source of the same name', async () => {
+    const second = await start({ SOSIE_HOME: home, npm_execpath: npm }, folder, '\n\n')
+    try {
+      expect(second.stdout()).toContain(`! Another Sosie serves a source named shop, at ${sosie.address('shop')}. sosie mcp cannot tell the two apart: stop one.`)
+    } finally {
+      await stop(second.child)
+    }
   })
 
   it('answers over MCP, fakes only', async () => {

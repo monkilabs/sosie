@@ -47,7 +47,7 @@ export async function init(file: string, terminal: Terminal, sources: Source[], 
   }
   const say = (line = '') => terminal.output.write(`${line}\n`)
   say()
-  say(existing === undefined ? '  No sosie.yml here yet: one, with the first database or API Sosie reads.' : '  sosie.yml names no sources yet: the first, a database or an API.')
+  say(existing === undefined ? "  No sosie.yml here yet. Let's write one: which database or API should Sosie read?" : '  sosie.yml names no sources yet: which database or API should Sosie read?')
   if (sample) say('  Just looking? Press Enter, and Sosie starts on a sample database instead.')
   say()
 
@@ -65,7 +65,8 @@ export async function init(file: string, terminal: Terminal, sources: Source[], 
       if (tries >= 2) throw new Error('Nothing written.')
     }
   }
-  say(ok(`A ${source.title}: ${labelOf(url!)}`))
+  // No check mark: nothing has connected to it yet.
+  say(`  That is a ${source.title}: ${labelOf(url!)}`)
 
   const suggested = suggestName(url!, source)
   let name = ''
@@ -85,7 +86,7 @@ export async function init(file: string, terminal: Terminal, sources: Source[], 
   const block = `sources:\n  ${name}:\n    upstream: \${${variable}}\n`
   // An empty sosie.yml is written as a new one is, with its header.
   writeFileSync(file, !existing?.trim() ? `${HEADER}${block}` : `${existing}${existing.endsWith('\n') ? '' : '\n'}\n${block}`)
-  say(ok(`Wrote sosie.yml: ${name}, its upstream read from \${${variable}}, never written there. Commit it.`))
+  say(ok(`Wrote sosie.yml. It names ${variable}, never the string itself, so commit it.`))
   say(`    Set ${variable} in your terminal, and Sosie starts without asking for it.`)
   return { name, variable, value }
 }

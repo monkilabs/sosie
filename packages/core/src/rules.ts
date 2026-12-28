@@ -89,7 +89,11 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
     }
     const entityId = id.includes('.') ? id.slice(0, id.lastIndexOf('.')) : id
     if (shared && !learns && (!id.includes('.') || !entities.has(entityId))) return // Another source's.
-    if (!learns) return problems.push(`${where(shared)} ${unknownField(id, shared)}`)
+    if (!learns) {
+      // Told here: not again as a rule that no source holds.
+      if (shared) rules.applied.add(held)
+      return problems.push(`${where(shared)} ${unknownField(id, shared)}`)
+    }
     keep()
     if (shared) {
       rules.applied.add(held)
@@ -175,7 +179,7 @@ export function unheldRules(shared: RuleSet, held: Iterable<Set<string>>, file =
   for (const set of held) for (const id of set) all.add(id)
   const problems: string[] = []
   for (const pattern of Array.isArray(shared.pass) ? (shared.pass as unknown[]) : []) {
-    if (typeof pattern === 'string' && !all.has(pattern)) problems.push(`${file}: ${pattern.replace(/\.\*$/, '')} is not a table of any source.`)
+    if (typeof pattern === 'string' && !all.has(pattern)) problems.push(`${file}: ${pattern} names no table of any source.`)
   }
   if (shared.format && typeof shared.format === 'object' && !Array.isArray(shared.format)) {
     for (const id of Object.keys(shared.format)) if (!all.has(`format:${id}`)) problems.push(`${file}: ${id} is not a field of any source.`)

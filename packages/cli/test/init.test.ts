@@ -27,7 +27,7 @@ describe('sosie init', () => {
   it('asks for the first source, names it, and writes sosie.yml with the variable that holds it, never the string', async () => {
     const { written, shown, file, text } = await answer(['postgres://kim:s3cret@db.internal:5432/shop', '', ''])
     expect(written).toEqual({ name: 'shop', variable: 'SHOP_URL', value: 'postgres://kim:s3cret@db.internal:5432/shop' })
-    expect(shown).toContain('✓ A Postgres database: db.internal:5432/shop')
+    expect(shown).toContain('That is a Postgres database: db.internal:5432/shop')
     expect(shown).toContain('A name for it (shop): ')
     expect(shown).toContain('The variable to keep it in (SHOP_URL): ')
     expect(shown).toContain('Set SHOP_URL in your terminal, and Sosie starts without asking for it.')
@@ -39,10 +39,10 @@ describe('sosie init', () => {
 
   it('takes the name and the variable given, and tells an API from a database', async () => {
     const rest = await answer(['https://billing.internal/v1', 'billing-api', 'BILLING_API_BASE'])
-    expect(rest.shown).toContain('✓ A REST API: billing.internal/v1')
+    expect(rest.shown).toContain('That is a REST API: billing.internal/v1')
     expect(rest.text).toContain('sources:\n  billing-api:\n    upstream: ${BILLING_API_BASE}\n')
     const graphql = await answer(['https://api.example.com/graphql', '', ''])
-    expect(graphql.shown).toContain('✓ A GraphQL API: api.example.com/graphql')
+    expect(graphql.shown).toContain('That is a GraphQL API: api.example.com/graphql')
     expect(graphql.written).toMatchObject({ name: 'example', variable: 'EXAMPLE_URL' })
   })
 
@@ -70,7 +70,7 @@ describe('sosie init', () => {
     // With ports, no URL; without, a URL whose host is h1,h2.
     const { written, shown } = await answer(['mongodb://kim:s3cret@h1:27017,h2:27017/app?replicaSet=rs0', 'mongodb://kim:s3cret@h1,h2/app', 'mongodb://kim:s3cret@h1:27017/app?replicaSet=rs0', '', ''])
     expect(shown.split(one)).toHaveLength(3)
-    expect(shown).toContain('✓ A MongoDB database: h1:27017/app')
+    expect(shown).toContain('That is a MongoDB database: h1:27017/app')
     expect(written).toEqual({ name: 'app', variable: 'APP_URL', value: 'mongodb://kim:s3cret@h1:27017/app?replicaSet=rs0' })
     expect(shown).not.toContain('s3cret')
   })

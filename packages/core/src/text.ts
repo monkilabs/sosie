@@ -13,20 +13,41 @@ export function tokens(text: string): string[] {
     .filter(Boolean)
 }
 
-/** One form for every spelling of the same value: 'Kim  NOVAK.' and 'kim novak' are both 'kim novak'. */
+/**
+ * One form for every spelling of the same value: 'Kim  NOVAK.' and 'kim novak' are both 'kim novak', and a phone
+ * number is its digits, however they are grouped.
+ */
 export function normalize(text: string): string {
-  return tokens(text).join(' ')
+  return isPhone(text) ? phoneForm(text)! : tokens(text).join(' ')
 }
 
-/** Most words a scanned value may have. */
+/** Most words a scanned value may have. A phone number may have more. */
 export const MAX_WORDS = 4
+/** Most groups a phone number is written in. */
+export const MAX_GROUPS = 8
+
+/** A phone number as people write them: +46 70 555 01 42, (555) 010-1234. Not a plain number, a decimal or a date. */
+function isPhone(text: string): boolean {
+  const value = text.normalize('NFKC').trim()
+  if (!/^\+?[\d\s().\/-]+$/.test(value) || /^\d{4}-\d{2}-\d{2}/.test(value)) return false
+  const digits = value.replace(/\D/g, '').length
+  return digits >= 8 && digits <= 15 && (value.startsWith('+') || (value.match(/\d+/g) ?? []).length >= 3)
+}
+
+/** The digits of a run of numbers, marked so that no plain number is taken for a phone; undefined for any other text. */
+export function phoneForm(text: string): string | undefined {
+  if (!/^[\d\s().\/+-]+$/.test(text)) return undefined
+  const digits = text.replace(/\D/g, '')
+  return digits.length >= 8 && digits.length <= 15 ? `#${digits}` : undefined
+}
 
 /**
  * Whether a real value is distinctive enough to look for in transcripts: one
- * to four words of at least four characters, and numbers of six digits or
- * more, so years, ports and line numbers do not count as findings.
+ * to four words of at least four characters, a phone number, and numbers of
+ * six digits or more, so years, ports and line numbers do not count as findings.
  */
 export function distinctive(text: string): boolean {
+  if (isPhone(text)) return true
   const words = tokens(text)
   if (words.length < 1 || words.length > MAX_WORDS) return false
   const joined = words.join(' ')

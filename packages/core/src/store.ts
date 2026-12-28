@@ -59,6 +59,7 @@ export class Store {
   readonly #byFakeIn: StatementSync
   readonly #word: StatementSync
   readonly #unscan: StatementSync
+  readonly #rescan: StatementSync
   /** Keys already kept as words this run: each is written once. */
   readonly #words = new Set<string>()
 
@@ -68,7 +69,7 @@ export class Store {
     this.#macKey = derive('sosie mac')
     this.#sealKey = derive('sosie seal')
     this.#seedKey = derive('sosie seed')
-    this.#get = db.prepare('SELECT fake FROM value WHERE domain = ? AND mac = ?')
+    this.#get = db.prepare('SELECT fake, mac_ci, scannable FROM value WHERE domain = ? AND mac = ?')
     this.#taken = db.prepare('SELECT 1 FROM value WHERE domain = ? AND fake = ? LIMIT 1')
     this.#insert = db.prepare(
       'INSERT OR IGNORE INTO value (domain, mac, mac_ci, fake, fake_ci, sealed, scannable) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -77,6 +78,7 @@ export class Store {
     this.#byFakeIn = db.prepare('SELECT sealed FROM value WHERE fake = ? AND domain = ?')
     this.#word = db.prepare('INSERT OR IGNORE INTO word (mac_ci) VALUES (?)')
     this.#unscan = db.prepare('UPDATE value SET scannable = 0 WHERE domain = ? AND scannable = 1')
+    this.#rescan = db.prepare('UPDATE value SET mac_ci = ?, scannable = 1 WHERE domain = ? AND mac = ?')
   }
 
   /** Open a store, creating its folder, key and tables on first use. Several Sosies may open one at once. */
@@ -145,8 +147,13 @@ export class Store {
     if (cached !== undefined) return cached
 
     const mac = this.#mac(real)
-    let fake = (this.#get.get(domain, mac) as { fake: string } | undefined)?.fake
-    if (fake === undefined) fake = this.#allocate(domain, real, mac, allocation, draw)
+    const stored = this.#get.get(domain, mac) as { fake: string; mac_ci: Uint8Array; scannable: number } | undefined
+    const fake = stored?.fake ?? this.#allocate(domain, real, mac, allocation, draw)
+    // An earlier version compared phone numbers as they were written, and not at all in five groups or more.
+    if (stored && allocation.scannable && normalize(real).startsWith('#')) {
+      const form = this.#macCi(real)
+      if (!stored.scannable || !form.equals(stored.mac_ci)) this.#rescan.run(form, domain, mac)
+    }
     if (this.#cache.size >= CACHE_SIZE) this.#cache.clear()
     this.#cache.set(cacheKey, fake)
     return fake
