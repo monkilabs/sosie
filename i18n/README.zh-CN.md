@@ -15,6 +15,8 @@
 
 ![同一个查询的结果，展示两次：数据库中的原样，以及智能体通过 Sosie 看到的样子。Kim Lindqvist 在两个订单里都是 Isaac Homenick V。](../assets/sosie-double.png)
 
+[用 45 秒看看它的实际运行](https://monkilabs.github.io/sosie/#demo)（英文）。
+
 Sosie 是运行在你本机上的代理。你把 Sosie 的地址交给智能体，代替数据库或 API 的地址，它读到的每个值都会变成逼真的假值。在同一列以及指向它的外键中，同一个真实值始终对应同一个假值，因此 join 照常工作，针对假值写的代码也能在真实数据上运行。
 
 支持 **PostgreSQL、MySQL、MongoDB、SQL Server、REST 和 GraphQL**。它只读取数据，不向任何人发送任何内容，包括我们。
