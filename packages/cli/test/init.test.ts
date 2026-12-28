@@ -27,10 +27,10 @@ describe('sosie init', () => {
   it('asks for the first source, names it, and writes sosie.yml with the variable that holds it, never the string', async () => {
     const { written, shown, file, text } = await answer(['postgres://kim:s3cret@db.internal:5432/shop', '', ''])
     expect(written).toEqual({ name: 'shop', variable: 'SHOP_URL', value: 'postgres://kim:s3cret@db.internal:5432/shop' })
-    expect(shown).toContain('✓ A Postgres database: db.internal:5432/shop')
+    expect(shown).toContain('That is a Postgres database: db.internal:5432/shop')
     expect(shown).toContain('A name for it (shop): ')
     expect(shown).toContain('The variable to keep it in (SHOP_URL): ')
-    expect(shown).toContain('Set SHOP_URL in your terminal, and Sosie starts without asking for it.')
+    expect(shown).toContain('read -rs SHOP_URL && export SHOP_URL')
     expect(shown + text).not.toContain('s3cret')
     expect(text).toMatch(/^# Sosie: this project's sources/)
     expect(text).toContain('sources:\n  shop:\n    upstream: ${SHOP_URL}\n')
@@ -39,10 +39,10 @@ describe('sosie init', () => {
 
   it('takes the name and the variable given, and tells an API from a database', async () => {
     const rest = await answer(['https://billing.internal/v1', 'billing-api', 'BILLING_API_BASE'])
-    expect(rest.shown).toContain('✓ A REST API: billing.internal/v1')
+    expect(rest.shown).toContain('That is a REST API: billing.internal/v1')
     expect(rest.text).toContain('sources:\n  billing-api:\n    upstream: ${BILLING_API_BASE}\n')
     const graphql = await answer(['https://api.example.com/graphql', '', ''])
-    expect(graphql.shown).toContain('✓ A GraphQL API: api.example.com/graphql')
+    expect(graphql.shown).toContain('That is a GraphQL API: api.example.com/graphql')
     expect(graphql.written).toMatchObject({ name: 'example', variable: 'EXAMPLE_URL' })
   })
 
@@ -70,7 +70,7 @@ describe('sosie init', () => {
     // With ports, no URL; without, a URL whose host is h1,h2.
     const { written, shown } = await answer(['mongodb://kim:s3cret@h1:27017,h2:27017/app?replicaSet=rs0', 'mongodb://kim:s3cret@h1,h2/app', 'mongodb://kim:s3cret@h1:27017/app?replicaSet=rs0', '', ''])
     expect(shown.split(one)).toHaveLength(3)
-    expect(shown).toContain('✓ A MongoDB database: h1:27017/app')
+    expect(shown).toContain('That is a MongoDB database: h1:27017/app')
     expect(written).toEqual({ name: 'app', variable: 'APP_URL', value: 'mongodb://kim:s3cret@h1:27017/app?replicaSet=rs0' })
     expect(shown).not.toContain('s3cret')
   })
@@ -95,6 +95,22 @@ describe('sosie init', () => {
     expect(written).toMatchObject({ name: 'shop' })
     expect(shown.split('That is not a URL.')).toHaveLength(3)
     expect(shown).not.toMatch(/kim|s3cret|localhost/)
+  })
+
+  it('says which characters of a password a URL cannot hold, and quotes no part of it', async () => {
+    const { written, shown } = await answer(['postgres://kim:s3#cret@db/shop', 'postgres://kim:12#cret@db/shop', 'postgres://kim:s3%23cret@db/shop', '', ''])
+    expect(written).toMatchObject({ name: 'shop' })
+    expect(shown.split('There, write # as %23, / as %2F')).toHaveLength(3)
+    expect(shown).not.toMatch(/kim|cret/)
+    expect(() => upstreamUrl('postgres://kim:s/3cret@db/shop')).toThrow('write # as %23')
+    expect(upstreamUrl('https://api.example.com/v1#a').host).toBe('api.example.com')
+  })
+
+  it('stops when a string is pasted where a name is asked for, as it is on the screen', async () => {
+    const { written, text } = await answer(['postgres://kim@db/shop', 'postgres://kim:s3cret@db/shop'])
+    expect((written as Error).message).toContain('it is on your screen now: clear it. Nothing was written.')
+    expect((written as Error).message).not.toContain('s3cret')
+    expect(text).toBeUndefined()
   })
 
   it('writes an empty sosie.yml as a new one, with its header', async () => {

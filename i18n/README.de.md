@@ -9,229 +9,117 @@
 
 [English](../README.md) · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Français](README.fr.md) · **Deutsch** · [简体中文](README.zh-CN.md)
 
-*Übersetzt aus der [englischen README](../README.md), die bei Abweichungen aktuell ist. Die verlinkte Doku ist auf Englisch.*
+*Übersetzung des [englischen READMEs](../README.md), das im Zweifel gilt. Die verlinkten Dokumente sind auf Englisch.*
 
-**Dein KI-Agent sieht einen Doppelgänger deiner Daten. Nie das Original.**
+**Dein KI-Agent sieht ein Double deiner Daten. Nie die echten.**
 
-Sosie sitzt zwischen deinen Daten und deinem KI-Agenten. Der Agent, deine App und ihre Tools fragen Sosie ab wie das
-Original, und jeder Wert kommt als realistischer Fake-Wert zurück. Derselbe echte Wert ergibt immer denselben Fake-Wert.
-So bleiben Joins intakt, und Code, der gegen die Fake-Werte geschrieben ist, läuft unverändert mit den echten Daten.
-Echte Datensätze, Zugangsdaten und Hostnamen bleiben bei dir.
+![Die Zeilen einer Abfrage, zweimal: wie sie in der Datenbank stehen und wie der Agent sie durch Sosie sieht. Kim Lindqvist ist in beiden Bestellungen Isaac Homenick V.](../assets/sosie-double.png)
 
-> *Sosie* heißt auf Französisch Doppelgänger. Das Wort geht auf den Diener in Molières *Amphitryon* zurück, in dessen
-> genaues Ebenbild sich der Gott Merkur verwandelt.
+Sosie ist ein Proxy, der auf deinem Rechner läuft. Du gibst deinem Agenten die Adresse von Sosie statt der deiner Datenbank oder API, und jeder Wert, den er liest, kommt als realistischer Fake-Wert zurück. In einer Spalte und den Fremdschlüsseln, die auf sie zeigen, ergibt derselbe echte Wert immer denselben Fake-Wert. Joins funktionieren also weiter, und Code, der mit den Fake-Werten geschrieben wurde, läuft mit den echten Daten.
 
-**[Doku und die ganze Geschichte: monkilabs.github.io/sosie](https://monkilabs.github.io/sosie/)**
+Es funktioniert mit **PostgreSQL, MySQL, MongoDB, SQL Server, REST und GraphQL**. Es liest nur und schickt niemandem etwas, auch uns nicht.
 
-## Status
+## Probier es aus
 
-Sosie ist auf npm als [`@sosie/cli`](https://www.npmjs.com/package/@sosie/cli) verfügbar. Es funktioniert
-durchgängig vor PostgreSQL 15 bis 18, MySQL 8.4 und 9, MongoDB 6.0 bis 8.0, SQL Server 2019 bis 2025, REST-APIs und GraphQL-APIs, auf Node 26
-und 24. Das [MVP](../docs/mvp.md), das [High-Level-Design](../docs/hld.md) und das [Low-Level-Design](../docs/lld.md)
-beschreiben, was Sosie tut und wie.
-
-## So funktioniert es
-
-Im Ordner deines Projekts, in deinem eigenen Terminal, nicht in dem des Agenten:
+Du brauchst Node 24 oder 26. Führ das in deinem eigenen Terminal aus, nicht in dem deines Agenten:
 
 ```sh
-npx @sosie/cli
+npx -y @sosie/cli
 ```
 
-**Nur mal schauen?** Drück bei der ersten Frage Enter. Sosie startet mit einem Beispiel-Shop im Arbeitsspeicher, zeigt
-dieselben Zeilen so, wie sie in der Datenbank stehen und wie dein Agent sie sieht, und gibt dir eine Adresse für eigene
-Abfragen. Dafür lädt es einmalig ein 10 MB großes Postgres von npm und schreibt nichts in deinen Ordner.
-
-Beim ersten Mal fragt Sosie in einer verdeckten Eingabe nach dem Connection-String deiner ersten Quelle und schreibt
-eine `sosie.yml`, die die Variable nennt, in der er liegen soll, nie den String selbst:
+Drück bei der ersten Frage Enter und noch einmal, wenn es ein kleines Postgres herunterladen will (10 MB, einmalig). Sosie startet mit einem Beispiel-Shop, schreibt nichts in deinen Ordner und zeigt eine Abfrage zweimal:
 
 ```
-  No sosie.yml here yet: one, with the first database or API Sosie reads.
-  Just looking? Press Enter, and Sosie starts on a sample database instead.
+  In the database:
+    Kim Lindqvist        kim@lindqvist.example          shipped    2247.60
+    Giulia Marchetti     giulia@marchetti.example       cancelled  189.00
 
-  Its connection string, or the API's URL (hidden):
-  ✓ A Postgres database: db.internal:5432/app
-  A name for it (app):
-  The variable to keep it in (APP_URL):
-  ✓ Wrote sosie.yml: app, its upstream read from ${APP_URL}, never written there. Commit it.
-    Set APP_URL in your terminal, and Sosie starts without asking for it.
-
-  ✓ app  db.internal:5432/app, read-only: 42 tables, 3 views
-  ✓ Every value is faked
-
-  app:                       postgres://localhost:7674/app
-  Claude Code:               claude plugin marketplace add monkilabs/sosie
-                             claude plugin install sosie@sosie
-  Any MCP client:            npx @sosie/cli mcp
+  What your agent sees:
+    Nathan Homenick DVM  alana_russel@example.org       shipped    5835.42
+    Edmund Kunde         afton.halvorson90@example.org  cancelled  613.45
 ```
 
-Der Connection-String ist nie ein Argument: Argumente stehen in der Shell-History und in der Prozessliste, wo ein Agent
-sie lesen kann. Setz beim nächsten Mal `APP_URL` in deinem Terminal oder tipp ihn wieder ein, wenn Sosie danach fragt.
+## Verwende es mit deinen eigenen Daten
 
-Dann gib dem Agenten, der App und ihren Tests die Adresse, die Sosie ausgegeben hat:
-
-```
-$ psql postgres://localhost:7674/app -c 'SELECT u.full_name, o.status, o.total FROM orders o JOIN users u ON u.id = o.user_id'
-    full_name     |  status   |  total
-------------------+-----------+---------
- Janick Dach      | cancelled |  512.87
- Janick Dach      | paid      |    7.06
- Cristian Kuhlman | shipped   | 3916.25
-```
-
-Jeder Wert wird durch einen Fake-Wert desselben Typs und Formats ersetzt. Derselbe echte Wert ergibt immer denselben
-Fake-Wert. So bleiben Joins intakt, und ein Wert, den der Agent gesehen hat, findet seine Zeile wieder:
-`WHERE email = 'van29@example.com'` liest die echte Zeile hinter diesem Fake-Wert. Schreibzugriffe werden abgelehnt.
-
-Wenn es darauf ankommt, prüf nach, dass nichts Echtes in einem Transkript gelandet ist:
+**1. Starte es** mit demselben Befehl im Ordner deines Projekts. Füg deinen Verbindungsstring bei der verdeckten Eingabe ein. Am sichersten ist ein Zugang, der nur lesen darf. Sosie speichert den String nie: Es schreibt eine `sosie.yml`, in der dafür eine Variable steht, und diese Datei kannst du committen. Beim nächsten Mal fügst du den String wieder ein, oder du setzt vorher die Variable, ohne dass er im Verlauf deiner Shell landet:
 
 ```sh
-npx @sosie/cli scan ~/.claude/projects
+read -rs APP_URL && export APP_URL
 ```
 
-```
-  ✓ No real values found in 412 files.
-```
+**2. Verwende die Adresse, die es ausgibt,** überall dort, wo du die echte verwendet hast: in deinem Agenten, deiner App, ihren Tests oder `psql`.
 
-### Eine Datei: sosie.yml
-
-Das ist das ganze Tool: drei Befehle und eine Datei. `sosie.yml` nennt jede Quelle des Projekts, Datenbanken wie APIs,
-und die Felder, die du unverändert durchlassen willst. Eine Sosie-Instanz bedient sie alle, jede unter einer eigenen
-Adresse, ab 7674 aufwärts; eine Person hat in jeder dieselben Fake-Werte, und `sosie mcp` stellt sie alle bereit.
-
-```yaml
-pass:
-  - orders.status
-  - countries.*
-
-sources:
-  app:
-    upstream: ${APP_URL}
-  billing:
-    upstream: ${BILLING_API_URL}
-    headers:
-      Authorization: Bearer ${BILLING_TOKEN}
-  catalog:
-    upstream: ${CATALOG_URL}     # https://api.internal/graphql
+```sh
+psql postgres://localhost:7674/app -c 'SELECT email, status FROM orders JOIN users ON users.id = user_id'
 ```
 
-Ein Connection-String oder ein Token steht nie darin: Jedes `${NAME}` wird aus dem Terminal gelesen, in dem Sosie
-startet, oder in einer verdeckten Eingabe abgefragt. Wenn eine Quelle zum ersten Mal ein Token in einem Header senden
-soll, sagt Sosie, wohin, und fragt nach. So kann ein Agent mit einer Änderung kein Token ungefragt woandershin schicken.
-Mehr gibt es nicht zu konfigurieren: keine Flags, und die einzige eigene Variable von Sosie ist `SOSIE_HOME`, wo es
-seine Daten ablegt. Einmal mit `npm i -g @sosie/cli` installiert, heißt der Befehl einfach `sosie`.
-[Konfiguration](https://monkilabs.github.io/sosie/docs/configuration/) beschreibt jeden Schlüssel.
-
-Getestet mit `psql`, `node-postgres`, `postgres.js`, Drizzle und Prisma; im Binärformat von Hand geprüft mit asyncpg
-und pgJDBC.
-
-### Vor deiner API
-
-Dasselbe für die eigene REST-API deines Teams: Der Agent liest sie über Sosie, und eine Person hat in der API dieselben
-Fake-Werte wie in der Datenbank. Nur `GET` und `HEAD` erreichen die API, mit Sosies Zugangsdaten aus den `headers` der
-Quelle, nie mit denen des Agenten. Sosie liest das OpenAPI-Dokument der API, wenn sie eines bereitstellt, oder das, auf
-das `schema` der Quelle zeigt; ohne Dokument benennt Sosie jeden Wert nach der Stelle, an der er steht. Links in den
-Antworten der API zeigen auf Sosie, und jeder Wert darin ist gefakt; wer einem Link folgt, liest den Datensatz, auf den
-er verweist. Ein Wort, das der API selbst gehört, etwa der Name einer Collection oder eines Query-Parameters aus ihrem
-Dokument oder ihren Antworten, bleibt unverändert.
-
-Eine GraphQL-API funktioniert genauso, an ihrem Endpoint (`https://api.internal/graphql` oder `/graphql/v1` bei
-Supabase; eine API unter einem anderen Pfad mit `kind: graphql`). Sosie liest das Schema per Introspection oder aus dem
-`schema` der Quelle, beantwortet daraus die Introspection des Clients und leitet nur Queries weiter, nie Mutations.
-Schreibt ein Query-Feld, muss die API das selbst absichern, wie bei einem `GET`, das schreibt; bei einer REST-Quelle
-sperrt `refuse` die Pfade, die dort aufgeführt sind.
-
-### Vor MySQL
-
-Eine Quelle mit einem `mysql://`-Connection-String. Der `mysql`-Client und deine App lesen über Sosie: Statements als
-Text, auch mehrere pro Abfrage, und als Prepared Statements, wie `execute()` von mysql2 und der `mariadb`-Treiber sie
-senden. Getestet sind MySQL 8.4 und 9. Gib dem Datenbankbenutzer die Rechte `SELECT` und `SHOW VIEW`, damit die
-Spalten einer View dieselben Fake-Werte bekommen wie ihre Tabellen.
-
-### Vor MongoDB
-
-Eine Quelle mit einem `mongodb://`- oder `mongodb+srv://`-Connection-String. Der Node.js-Treiber (den auch Mongoose
-nutzt), mongosh und deine App lesen über Sosie. MongoDB sagt nicht, woher ein Wert stammt, also liest Sosie das aus dem
-Befehl ab: Jeder Wert eines `find` oder einer Pipeline wird nach dem Feld der Collection gefakt, aus dem er stammt, oder
-nach seinem BSON-Typ, wenn eine Stage ihn berechnet hat. Alle ObjectIds teilen sich eine Domäne, so bleiben Referenzen
-zwischen Collections intakt. Getestet sind MongoDB 6.0, 7.0 und 8.0. Gib dem Datenbankbenutzer die Rolle `read`.
-
-### Vor SQL Server
-
-Eine Quelle mit einem `sqlserver://`-Connection-String, oder dem, den du hast: Ein Connection-String für ADO.NET, ODBC,
-JDBC oder Prisma wird als einer gelesen. `sqlcmd` und deine App lesen darüber mit ihrem eigenen Treiber, ODBC Driver 18,
-JDBC, SqlClient oder tedious: Batches, Parameter, wie `sp_executesql` und Prepared Statements sie senden, Transaktionen,
-Verbindungen aus einem Pool und das Abbrechen einer laufenden Anweisung. SQL Server nennt zu jedem Wert, den es
-zurückgibt, Tabelle und Spalte, auch durch Views und Synonyme hindurch, und Sosie erzeugt jeden Fake-Wert danach.
-Getestet sind SQL Server 2019, 2022 und 2025; Azure SQL ist noch nicht ausprobiert. Gib dem Datenbankbenutzer
-`db_datareader`.
-
-Die Treiber verlangen TLS, und Sosie bietet es an: Die Adresse, die es ausgibt, enthält `TrustServerCertificate=true`.
-Ein Client, der das Zertifikat prüfen soll, wie es die strikte Verschlüsselung (TDS 8) immer tut, vertraut der CA, die
-Sosie in `~/.sosie/tls/ca.pem` angelegt hat. Ein Wert eines Typs, den Sosie nicht fälschen kann (`xml`, `geography`,
-`hierarchyid`, `sql_variant`), kommt als `NULL` zurück.
-
-Postgres, MySQL, MongoDB, SQL Server, REST und GraphQL sind die bisherigen Quellen, jede als eigenes Paket hinter
-derselben Schnittstelle ([wie Sosie wächst](../docs/hld.md#how-sosie-grows)).
-
-### In deinem Assistenten
-
-Sosie ist auch ein Plugin für Claude Code, GitHub Copilot, VS Code, Cursor, Codex, Kiro und Devin: sein MCP-Server und
-ein Skill, der dem Agenten erklärt, wie er über Sosie liest, was die Fake-Werte bedeuten und warum ein Ergebnis falsch
-aussehen kann.
+**3. Verbinde deinen Assistenten.** In Claude Code:
 
 ```sh
 claude plugin marketplace add monkilabs/sosie
 claude plugin install sosie@sosie
 ```
 
-Copilot und Codex fügen denselben Marketplace hinzu (`copilot plugin marketplace add monkilabs/sosie`,
-`codex plugin marketplace add monkilabs/sosie`); Cursor importiert ihn unter Dashboard → Plugins → Team Marketplaces.
-Mit `--scope project` bei beiden Befehlen trägt Claude Code beides in die `.claude/settings.json` des Repositorys ein,
-für das ganze Team.
+[Copilot, Cursor, Codex und jeder MCP-Client](https://monkilabs.github.io/sosie/docs/mcp-and-scan/) funktionieren auch.
 
-In Claude Code, Copilot CLI und VS Code macht das Plugin noch zwei Dinge. Wenn eine Session startet, sagt es dem
-Agenten, welche Sosie-Instanzen laufen. Hat das Projekt eine `sosie.yml` und läuft keine, soll der Agent dich bitten,
-eine zu starten. Am Ende einer Session, in VS Code nach jedem Turn, scannt es das Transkript der Session, und die
-nächste Session sagt dir, ob ein echter Wert darin gelandet ist.
+Soll dich lieber dein Agent anleiten? Füg ihm das ein. Er fragt nie nach einem Passwort:
 
-Das Plugin startet keine Sosie-Instanz und kennt keine Zugangsdaten: Sosie startet weiterhin in deinem eigenen
-Terminal, im Ordner des Projekts, wie oben.
+> Set up Sosie with me by following https://monkilabs.github.io/sosie/llms.txt
+
+## Befehle
+
+| Befehl | Was er tut |
+| --- | --- |
+| `sosie` | Startet Sosie. Beim ersten Mal fragt es, was es lesen soll, oder zeigt dir das Beispiel |
+| `sosie init` | Schreibt nur die `sosie.yml` |
+| `sosie mcp` | Der MCP-Server, den ein Assistent ausführt |
+| `sosie scan <path>` | Durchsucht Transkripte und Logs nach echten Werten, die Sosie ersetzt hat |
+
+Schreib `npx @sosie/cli` statt `sosie`, oder installiere es einmal mit `npm i -g @sosie/cli`.
+
+## Einstellungen
+
+Es gibt eine einzige Datei, `sosie.yml`. Darin steht, was Sosie liest und welche Felder echt bleiben. Dein Code braucht das bei jedem Wert, den er vergleicht, etwa `status = 'paid'`:
+
+```yaml
+pass:
+  - orders.status
+
+sources:
+  app:
+    upstream: ${APP_URL}
+```
+
+Eine zweite Datenbank oder eine API gehört auch unter `sources`. Eine Person hat in jeder Quelle dieselben Fake-Werte. [Alle Einstellungen](https://monkilabs.github.io/sosie/docs/configuration/).
+
+## Was es liest
+
+[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 bis 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 und 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 bis 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 bis 2025 sowie [REST](https://monkilabs.github.io/sosie/docs/rest/)- und [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/)-APIs. Jede Seite zeigt, wie du einen Zugang anlegst, der nur lesen darf.
 
 ## Gut zu wissen
 
-- **Reihenfolge und Bereiche richten sich nach den echten Werten.** `ORDER BY id` sortiert nach den echten IDs, also
-  kommen die Fake-Werte unsortiert zurück; `WHERE total > 100` vergleicht die echten Beträge.
-- **Werte, die eine Abfrage berechnet, werden nach ihrem Typ gefakt.** `length(email)` oder `max(id)` sind nicht
-  Länge oder Maximum der Fake-Werte. `count(…)` kommt unverändert durch.
-- **Teiltreffer finden keine Fake-Werte.** `LIKE '%van%'` filtert die echten Werte, ein Stück eines Fake-Werts findet
-  also nichts.
-- **Binäre Ergebnisse,** wie asyncpg, pgx und JDBC sie anfordern, enthalten die Fake-Werte so, wie Postgres sie senden
-  würde. Ein Typ, den Sosie so nicht schreiben kann (`regclass`, `money`, Composite-Typen, Range-Typen), wird im
-  Binärformat abgelehnt, mit einem Fehler, der ihn nennt.
+- **Ein Fake-Wert findet seine Zeile wieder.** `WHERE email = 'van29@example.com'` liest die echte Zeile hinter diesem Fake-Wert. In einer großen Tabelle können zwei Personen denselben Fake-Vornamen haben, dann findest du eine von ihnen.
+- **Starte Sosie nach einer Migration neu.** Es liest die Tabellen nur einmal, beim Start.
+- **Reihenfolge und Bereiche richten sich nach den echten Werten,** deshalb sieht eine sortierte Liste von Fake-Werten unsortiert aus.
+- **`LIKE '%van%'` findet keine Fake-Werte,** weil es die echten filtert.
+- **Was eine Abfrage berechnet, ist auch ein Fake-Wert,** etwa `sum(total)`. Nur `count(…)` ist echt.
+- **JSON, das eine Abfrage zusammenbaut, wird für sich ersetzt.** Eine `id` in `json_agg(…)` zeigt auf jemand anderen als die Spalte `id`. Frag stattdessen die Spalten ab.
+- **Schreibzugriffe und `EXPLAIN` werden abgelehnt.** Ein Abfrageplan würde echte Werte zeigen.
 
-## Was Sosie nicht ist
+## Wovor es nicht schützt
 
-- **Kein Service.** Sosie läuft auf deinem Rechner oder auf einem Host deiner Wahl. Deine Daten gehen an niemanden,
-  auch nicht an uns.
-- **Kein Schreibzugriff.** Sosie ändert deine Datenbank nie.
-- **Kein Schutz vor einem Agenten, der auf Sosies Rechner nach Secrets sucht.** Dafür lass Sosie auf einem anderen
-  Host laufen und gib dem Agenten nur die Adresse von Sosie. Siehe das [Bedrohungsmodell](../docs/hld.md#threat-model).
+- **Vor einem Agenten, der es aufs Raten anlegt.** Filter laufen auf den echten Daten, mit vielen Ja-Nein-Abfragen lässt sich also ein Wert herausfinden.
+- **Vor einem Agenten auf demselben Rechner, der gezielt sucht.** Er kann lesen, was du lesen kannst, auch deine Zugangsdaten. Dagegen hilft es, [Sosie auf einem anderen Rechner laufen zu lassen](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it).
+- **Vor dem, was nie durch Sosie lief,** etwa einer Logdatei mit echten Namen.
+- **Vor der Preisgabe von Booleans und Enum-Werten,** etwa einer Rolle. Sie werden nur untereinander vertauscht, manche kommen also unverändert zurück.
+- **Vor dem, was jemand in die Struktur geschrieben hat,** etwa einem Namen im Kommentar einer Spalte. Tabellen- und Spaltennamen bleiben, wie sie sind.
 
-## Entwicklung
+[Sicherheit](https://monkilabs.github.io/sosie/docs/security/) erklärt mehr und sagt, was Sosie auf deinem Rechner speichert.
 
-```sh
-npm install
-npm run check   # typecheck, build, and every test
-```
+## Mehr
 
-Die End-to-End-Tests starten ein eingebettetes PostgreSQL 18 sowie MySQL 8.4 und MongoDB 8 aus ihren eigenen Binaries,
-die beim ersten Lauf heruntergeladen werden. Um sie gegen andere Server laufen zu lassen, setz
-`SOSIE_TEST_DATABASE_URL`, `SOSIE_TEST_MYSQL_URL` und `SOSIE_TEST_MONGODB_URL` auf den Connection-String eines
-Superusers oder von root; die Tests legen ihre eigene Datenbank und ihren eigenen Benutzer an und löschen beide danach.
-Die `psql`-Tests laufen, wenn `psql` im PATH liegt oder `PSQL` darauf zeigt. Die Tests für SQL Server laufen, wenn
-`SOSIE_TEST_SQLSERVER_URL` einen nennt, als `sa`: Ohne Container läuft kein SQL Server.
+- [Erste Schritte](https://monkilabs.github.io/sosie/docs/), [wie die Fake-Werte entstehen](https://monkilabs.github.io/sosie/docs/how-it-works/) und [Sosie im Vergleich mit anderen Werkzeugen](https://monkilabs.github.io/sosie/docs/comparison/)
+- [Mitmachen](../CONTRIBUTING.md) und das [Systemdesign](../docs/hld.md)
+- [Eine Sicherheitslücke melden](../SECURITY.md), vertraulich
 
-## Lizenz
-
-MIT
+*Sosie* ist französisch für „Doppelgänger“, nach einem Diener in Molières *Amphitryon*, der seinem eigenen Ebenbild begegnet. MIT-Lizenz.

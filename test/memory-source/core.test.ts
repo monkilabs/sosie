@@ -412,6 +412,45 @@ describe('fakes by type', async () => {
     for (const [i, fake] of fakes.entries()) expect(faker.request().lookup(fake, flags)).toBe(reals[i])
   })
 
+  it('numbers: a rating or a category of few values has a fake for each, so a WHERE on one finds its own rows', async () => {
+    const { faker } = await serve()
+    const stars: Field = { id: 'reviews.stars', name: 'stars', type: { kind: 'integer', bytes: 2 } }
+    const category: Field = { id: 'users.category_id', name: 'category_id', type: { kind: 'integer', bytes: 4 } }
+    const price: Field = { id: 'orders.price', name: 'price', type: { kind: 'decimal' } }
+    for (const [field, reals] of [
+      [stars, ['1', '2', '3', '4', '5']],
+      [category, Array.from({ length: 60 }, (_, i) => String(i + 1))],
+      [price, Array.from({ length: 40 }, (_, i) => `${i % 9}.${i % 10}`).filter((p, i, all) => all.indexOf(p) === i)],
+    ] as [Field, string[]][]) {
+      const fakes = reals.map((real) => faker.value(real, field) as string)
+      expect(new Set(fakes).size, field.id).toBe(reals.length)
+      expect(fakes.map((fake) => faker.request().lookup(fake, field)), field.id).toEqual(reals)
+    }
+  })
+
+  it('a fake that two values share finds one of them, never the row that really holds it', async () => {
+    const { faker, store } = await serve()
+    const name: Field = { id: 'users.nick', name: 'nick', type: { kind: 'string' } }
+    for (const real of ['Aria', 'Bela', 'White']) store.fake('users.nick', real, { unique: false, scannable: false }, () => (real === 'White' ? 'Other' : 'White'))
+    const found = faker.request().lookup('White', name)
+    expect(['Aria', 'Bela']).toContain(found)
+    expect(faker.request().lookup('White', name)).toBe(found)
+  })
+
+  it('a timestamp is turned back in the spelling of any client', async () => {
+    const { faker } = await serve()
+    const at: Field = { id: 'orders.placed_at', name: 'placed_at', type: { kind: 'datetime' } }
+    const real = '2026-03-04 05:06:07+01'
+    const fake = faker.value(real, at) as string
+    const instant = new Date(fake.replace(' ', 'T') + ':00')
+    const local = (hours: number) => new Date(instant.getTime() + hours * 3_600_000).toISOString().slice(0, 19)
+    for (const text of [fake, instant.toISOString(), `${local(5)}.000+05:00`, `${local(-3)}-03:00`, `${local(5.5)}+05:30`, `${local(0)}Z`]) expect(faker.request().lookup(text, at), text).toBe(real)
+    expect(faker.request().lookup(`${local(1)}Z`, at)).toBeUndefined()
+    const plain: Field = { id: 'orders.seen_at', name: 'seen_at', type: { kind: 'datetime' } }
+    const shown = faker.value('2026-03-04 05:06:07.25', plain) as string
+    for (const text of [shown, shown.replace(' ', 'T'), `${shown.replace(' ', 'T')}0`]) expect(faker.request().lookup(text, plain), text).toBe('2026-03-04 05:06:07.25')
+  })
+
   it('checks a field that passes for every value the request turned back at once, not one by one', async () => {
     const { faker } = await serve('pass:\n  - users.city\n')
     const email = { id: 'users.email', name: 'email', type: { kind: 'string' } } as const

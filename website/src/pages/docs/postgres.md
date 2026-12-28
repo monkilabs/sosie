@@ -16,14 +16,17 @@ sources:
     upstream: ${APP_URL}
 ```
 
+Then start Sosie, and paste `postgres://readonly:…@db.internal:5432/app` when it asks. Or set the variable first:
+
 ```sh
-export APP_URL='postgres://readonly:…@db.internal:5432/app'
+# Paste it and press Enter. It isn't shown, and doesn't go into your shell history
+read -rs APP_URL && export APP_URL
 npx @sosie/cli
 ```
 
 ```
   ✓ app  db.internal:5432/app, read-only: 42 tables, 3 views
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   app:                       postgres://localhost:7674/app
 ```

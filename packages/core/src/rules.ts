@@ -89,7 +89,11 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
     }
     const entityId = id.includes('.') ? id.slice(0, id.lastIndexOf('.')) : id
     if (shared && !learns && (!id.includes('.') || !entities.has(entityId))) return // Another source's.
-    if (!learns) return problems.push(`${where(shared)} ${unknownField(id, shared)}`)
+    if (!learns) {
+      // Told here: not again as a rule that no source holds.
+      if (shared) rules.applied.add(held)
+      return problems.push(`${where(shared)} ${unknownField(id, shared)}`)
+    }
     keep()
     if (shared) {
       rules.applied.add(held)
@@ -130,6 +134,7 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
       for (const [id, format] of Object.entries(set.format)) {
         if (typeof format !== 'string' || !FORMATS.includes(format as Format)) {
           const hint = typeof format === 'string' ? suggest(format, [...FORMATS]) : undefined
+          if (shared) rules.applied.add(`format:${id}`) // Told here, and not again as a field that no source has.
           problems.push(`${where(shared)} ${String(format)} is not a format.${hint ? ` Did you mean ${hint}?` : ''} Formats: ${FORMATS.join(', ')}.`)
         } else if (fields.has(id)) {
           rules.format.set(id, format as Format)
@@ -170,15 +175,19 @@ export function unmetRules(sources: SourceRules[], file = 'sosie.yml'): string[]
 }
 
 /** The top's rules no source held: a typo, or a source missing from sosie.yml. Every one of them, at once. */
-export function unheldRules(shared: RuleSet, held: Iterable<Set<string>>, file = 'sosie.yml'): string[] {
+export function unheldRules(shared: RuleSet, held: Iterable<Set<string>>, file = 'sosie.yml', known: string[] = []): string[] {
+  const meant = (id: string) => {
+    const hint = suggest(id, known)
+    return hint ? ` Did you mean ${hint}?` : ''
+  }
   const all = new Set<string>()
   for (const set of held) for (const id of set) all.add(id)
   const problems: string[] = []
   for (const pattern of Array.isArray(shared.pass) ? (shared.pass as unknown[]) : []) {
-    if (typeof pattern === 'string' && !all.has(pattern)) problems.push(`${file}: ${pattern.replace(/\.\*$/, '')} is not a table of any source.`)
+    if (typeof pattern === 'string' && !all.has(pattern)) problems.push(`${file}: ${pattern} names no table of any source.${meant(pattern)}`)
   }
   if (shared.format && typeof shared.format === 'object' && !Array.isArray(shared.format)) {
-    for (const id of Object.keys(shared.format)) if (!all.has(`format:${id}`)) problems.push(`${file}: ${id} is not a field of any source.`)
+    for (const id of Object.keys(shared.format)) if (!all.has(`format:${id}`)) problems.push(`${file}: ${id} is not a field of any source.${meant(id)}`)
   }
   return problems
 }

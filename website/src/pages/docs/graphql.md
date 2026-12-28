@@ -26,7 +26,7 @@ npx @sosie/cli
 
 ```
   ✓ graph  api.internal/graphql, read-only: 31 types, 12 queries
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   graph:                     http://localhost:7674/graphql
 ```

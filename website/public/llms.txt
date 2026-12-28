@@ -15,7 +15,7 @@ Sosie exists so that you never see their real values or their credentials. Keep 
 Then go in this order:
 
 1. Check that `node --version` is 24 or newer. If it isn't, say so and stop.
-2. Ask the person to open a terminal of their own in the project's folder and run `npx @sosie/cli`. If they only want to try it, they press Enter at the first prompt, and Sosie starts on a sample shop with no database of theirs involved.
+2. Ask the person to open a terminal of their own in the project's folder and run `npx -y @sosie/cli`. If they only want to try it, they press Enter at the first prompt, and Sosie starts on a sample shop with no database of theirs involved.
 3. Ask them for the address Sosie printed, such as `postgres://localhost:7674/app`. It holds no secret, and it is the only address you use.
 4. Offer to connect yourself, with the person's yes:
    - Claude Code: `claude plugin marketplace add monkilabs/sosie`, then `claude plugin install sosie@sosie`
@@ -29,8 +29,9 @@ Then go in this order:
 - Every value is a fake, except in the fields that the person's `sosie.yml` lets pass. Don't edit that file to let more through unless they ask you to.
 - `ORDER BY` and ranges follow the real values, so fakes come back out of order.
 - `LIKE '%part%'` filters the real values, so a piece of a fake finds nothing. Match a whole fake with `=`.
-- `count(…)` is real. Other computed values are faked by their type.
-- After a session, `npx @sosie/cli scan <folder of transcripts>` says whether a real value reached one.
+- `count(…)` is real. Other computed values, such as `sum(…)` and `avg(…)`, are fakes. `EXPLAIN` is refused.
+- Don't try to work out a real value through filters. The person set Sosie up so that you don't see it.
+- After a session, `npx @sosie/cli scan <folder of transcripts>` looks for real values that reached one.
 
 ## Docs
 

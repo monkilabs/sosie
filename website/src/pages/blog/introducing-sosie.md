@@ -52,7 +52,7 @@ It works in front of PostgreSQL, MySQL, MongoDB, SQL Server, REST APIs and Graph
 
 ## Check the transcript
 
-Trust needs a check. `sosie scan` reads an agent's transcripts and says whether any real value reached them:
+Trust needs a check. `sosie scan` reads an agent's transcripts and looks for the real values that Sosie faked:
 
 ```sh
 npx @sosie/cli scan ~/.claude/projects
@@ -64,15 +64,16 @@ session if anything real got through. The plugin also brings Sosie's MCP server 
 ## What it is not
 
 Sosie is not a service: it runs on your machine, or on a host you choose, and your data goes to no one, us included. It
-is not a wall against an agent that hunts for secrets on the machine Sosie runs on; for that, run Sosie on another host
-and give the agent only its address. The [security page](../../docs/security/) has the whole threat model.
+is not a wall against an agent that hunts for real values either. On the same machine it can read what you can, so run
+Sosie on another host against that. And filters run on the real data, so an agent that asks many yes-or-no questions can
+work out a value, wherever Sosie runs. The [security page](../../docs/security/) has the whole threat model.
 
 ## Try it
 
 In your project's folder, in your own terminal:
 
 ```sh
-npx @sosie/cli
+npx -y @sosie/cli
 ```
 
 Just looking? Press Enter at the first prompt, and Sosie starts on a sample shop, with no database of yours involved.

@@ -1,7 +1,7 @@
 ---
 layout: ../../layouts/Docs.astro
 title: MCP and scan
-description: Sosie's MCP server and its tools for agents, and sosie scan, which proves no real value reached a transcript or a log.
+description: Sosie's MCP server and its tools for agents, and sosie scan, which looks for real values in transcripts and logs.
 lead: An MCP server for agents that prefer tools to psql, and a scan that checks the result.
 ---
 
@@ -15,7 +15,8 @@ without the skill:
 claude mcp add sosie -- npx @sosie/cli mcp
 ```
 
-For any other MCP client:
+For any other MCP client, put this into its MCP configuration. In Cursor that is `.cursor/mcp.json` in your project, or
+`~/.cursor/mcp.json` for all of them:
 
 ```json
 {
@@ -85,19 +86,19 @@ read and write.
 
 ## sosie scan
 
-Proof, not trust: `sosie scan` searches files and folders for any real value that passed through Sosie.
+`sosie scan` searches files and folders for the real values that passed through Sosie.
 
 ```sh
 npx @sosie/cli scan ~/.claude/projects
 ```
 
 ```
-  ✗ /home/kim/.claude/projects/app/2026-11-02.jsonl:1203  a real value from format:email
+  ✗ /home/kim/.claude/projects/app/2026-11-02.jsonl:1203  a real value from email fields
   1 real value found in 412 files.
 ```
 
 It never prints the real value: only the file's full path, the line, and where the value came from: its field
-(`users.api_key`), or for a person's value the format every field of it shares (`format:email`). It exits 1 when it
+(`users.api_key`), for a person's value the kind of field it is (`email fields`), or `computed values`. It exits 1 when it
 finds one.
 
 ### How it looks
@@ -106,6 +107,8 @@ finds one.
   decoded, since transcripts are JSON lines.
 - **Runs of words.** Each line is split into words, and every run of one to four words is compared, by keyed hash, with
   the real values in the store. The store holds no plain values to compare against.
+- **Phone numbers by their digits,** however they are grouped: `+46 70 555 01 42` finds `+46705550142`.
+- **As values stand in a sentence or a URL:** `Kim Novak's`, `@knovak`, `kim%40novak.example`.
 - **Only distinctive values:** one to four words of at least four characters, and numbers of six digits or more. Years,
   ports and line numbers are not findings.
 - **A fake is not a finding.** It is what the agent was shown.
@@ -117,13 +120,29 @@ finds one.
 A common word held as text rather than an enum, a role `admin` or a status `paid`, is looked for like any other value,
 so a transcript that uses the word is a finding. Such a field belongs under `pass` in `sosie.yml`.
 
+### What it cannot find
+
+A clean scan means that none of the values it looks for is there. It is no proof that nothing real is. It cannot find:
+
+- **A value Sosie never faked,** such as one that came from a file, a log or another database.
+- **A longer text:** an address or a comment of more than four words.
+- **A phone number without its country code,** when the database holds it with one.
+- **A part of a value,** or one that was changed: a surname alone, an email written as "kim at example", a name as a
+  handle, `kim.novak`, a token before the `@` of a URL, or a name in a URL's query, `?q=Kim+Novak`.
+- **A file that is no UTF-8 text:** an archive, a PDF, a text in UTF-16. It skips them, `node_modules`, `.git`, and links.
+- **What is too common to tell apart:** fewer than four characters, numbers under six digits, a short IP address such as
+  `10.1.2.3`, dates, `true` and `false`.
+- **Bytes,** and a value that a program wrote as such.
+
 ### As a check
 
-Its exit code makes it a check: a job that runs it fails when a real value reached a file.
+It exits with 0 when it finds nothing, 1 when it finds a real value, and 2 when it could not scan, so a script can act on
+it:
 
 ```sh
 sosie scan ./transcripts ./logs
 ```
 
-`scan` compares with the store on the machine Sosie ran on, so it runs where the files and the store both are: the
-developer's machine, or the host where Sosie runs for the team.
+It compares with the store on the machine Sosie ran on, so it runs where the files and the store both are: the
+developer's machine, or the host where Sosie runs for the team. A CI runner has no store, and nothing to compare with.
+The sample's values are not looked for: its people are made up.

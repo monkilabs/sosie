@@ -116,7 +116,13 @@ export async function readCatalog(client: pg.Client): Promise<Catalog> {
   const functions = await client.query<{ proname: string }>(`
     SELECT DISTINCT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE ${SYSTEM}`)
   const operators = await client.query<{ oprname: string }>(`
-    SELECT DISTINCT o.oprname FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace WHERE ${SYSTEM}`)
+    SELECT DISTINCT o.oprname FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace
+    LEFT JOIN pg_proc p ON p.oid = o.oprcode LEFT JOIN pg_language l ON l.oid = p.prolang
+    WHERE ${SYSTEM}
+      -- citext's = and ~, and hstore's: compiled code of an extension compares what it is given and reads no rows.
+      -- Counted as ours, they made psql's \\d a query on data, its answer faked.
+      AND NOT (coalesce(l.lanname IN ('c', 'internal'), false)
+        AND EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_operator'::regclass AND d.objid = o.oid AND d.deptype = 'e'))`)
   const setReturning = await client.query<{ proname: string }>(`SELECT DISTINCT proname FROM pg_proc WHERE proretset`)
   const system = await client.query<{ relname: string }>(`
     SELECT DISTINCT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

@@ -13,7 +13,7 @@ export interface McpOptions {
   transport: Transport
 }
 
-const NOTE = 'Every value is a consistent fake: the same real value is always the same fake, so joins and lookups by a value you saw work.'
+const NOTE = 'Every value is a consistent fake: in a field and the references to it, the same real value is always the same fake, so joins and lookups by a value you saw work.'
 
 /** The MCP server: `describe` from the core, plus each source's tools. It never touches the upstream. */
 export async function serveMcp({ version, tools, running, transport }: McpOptions): Promise<McpServer> {
@@ -45,7 +45,15 @@ export async function serveMcp({ version, tools, running, transport }: McpOption
   for (const [name, group] of byName) {
     const kinds = group.map((g) => g.kind)
     const kind = kinds.join(' or ')
-    const inputs = Object.assign({}, ...group.map((g) => g.tool.input)) as McpTool['input']
+    // Each source says how its own is written: with one of them running, another's words would be wrong.
+    const inputs: McpTool['input'] = {}
+    for (const { kind: of, tool } of group) {
+      for (const [key, input] of Object.entries(tool.input)) {
+        const said = inputs[key]
+        if (!said) inputs[key] = { ...input }
+        else if (!said.description.includes(input.description)) inputs[key] = { ...said, description: `${said.description} For ${of}: ${input.description}` }
+      }
+    }
     const shape = Object.fromEntries(
       Object.entries(inputs).map(([key, input]) => {
         const field = z.string().describe(input.description)
