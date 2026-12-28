@@ -158,7 +158,13 @@ same goes for ids in API paths (`/users/87`) and GraphQL arguments (`user(id: "8
 
 A foreign key shows the same fakes as the key it points to. A column that holds another table's id with no foreign key
 declared shows other fakes: a `JOIN` on it still finds the right rows, as the database compares the real ids, but an id
-copied from it finds nothing in the other table.
+copied from it finds nothing in the other table, or somebody else's row.
+
+Where a field has more values than there are fakes, such as the first names of a large table, two people share a fake. A
+search by it finds one of them: search by the id or the email instead.
+
+Sosie reads the tables once, when it starts. After a migration, start it again: until then it doesn't know a new table or
+column, and a value copied from there can find a wrong row.
 
 ## 4. Let through what must be real
 

@@ -13,6 +13,14 @@ Easier to start with. Somebody who had never seen Sosie tried it, and this relea
 - `sosie scan` looks for a field's values again once it no longer passes. Before, a field that had passed for one session
   was never looked for again.
 - `sosie scan` on a folder without a text file says that nothing was scanned, and exits with 2.
+- `sosie scan` finds a value in JSON inside of JSON, as a tool's result is kept, and between the colours of a terminal. It
+  no longer takes a word of a fake for a leak, such as the Simon of a fake Simon Maggio, remembers what it has compared,
+  and shows how far it is.
+- Every number of a field has a fake of its own while there are enough, so `WHERE stars = 6` finds the rows that show a 6.
+  Before, two of a rating's few numbers could share a fake, and a search by it found the wrong rows or none. A fake that a
+  store has given already stays.
+- A timestamp finds its row again as a driver sends it: with a `T`, a `Z`, or another offset, as node-postgres writes a
+  `Date`.
 - `psql`'s `\d` works on a database with `citext` or `hstore`. Before, its answer came back faked.
 - The MCP tool `query` no longer asks an assistant for T-SQL on Postgres and MySQL.
 - A password with `#` in a connection string gets the reason, and how to write it.

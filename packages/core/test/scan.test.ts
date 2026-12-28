@@ -118,6 +118,26 @@ describe('sosie scan', () => {
     expect((await scan([file], [codes.scanIndex()])).findings).toEqual([])
   })
 
+  it('finds a value in JSON inside of JSON, and between the colours of a terminal', async () => {
+    const email = 'quill.vantablack@canary-mail.test'
+    const inner = JSON.stringify({ body: `log:\n${email}\nend` })
+    const twice = JSON.stringify({ content: inner })
+    const file = join(mkdtempSync(join(tmpdir(), 'sosie-nested-')), 'log.jsonl')
+    writeFileSync(file, [inner, twice, JSON.stringify({ line: twice }), `\u001b[32m${email}\u001b[0m`, JSON.stringify({ out: `\u001b[1;32m${email}\u001b[0m` }), `\u001b]8;;https://x.test\u0007${email}\u001b]8;;\u0007`].join('\n'))
+    expect((await scan([file], [index])).findings.map((f) => f.line)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it('takes no word of a fake for a finding, though a customer has that name', async () => {
+    const names = Store.open(join(mkdtempSync(join(tmpdir(), 'sosie-names-')), 'store'))
+    names.fake('format:full_name', 'Quillon Vantablack', unique, () => 'Simon Maggio DVM')
+    names.fake('format:first_name', 'Simon', unique, () => 'Alana')
+    names.fake('format:street', '1 Vantablack Row', unique, () => '4821 Simon Walk Apt. 12 Rear Building')
+    const file = join(mkdtempSync(join(tmpdir(), 'sosie-names-')), 'log.txt')
+    writeFileSync(file, 'Simon Maggio DVM ordered\n| Simon Maggio DVM | 4821 Simon Walk Apt. 12 Rear Building |\nSimon ordered\nSimon Maggio ordered, not Simon Maggio DVM\n')
+    expect((await scan([file], [names.scanIndex()])).findings.map((f) => [f.line, f.domain])).toEqual([[3, 'format:first_name'], [4, 'format:first_name']])
+    names.close()
+  })
+
   it('looks for a field again once it no longer passes', () => {
     const again = Store.open(join(mkdtempSync(join(tmpdir(), 'sosie-again-')), 'store'))
     again.fake('people.salary', '85250.50', unique, () => '11111.11')

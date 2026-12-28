@@ -37,6 +37,8 @@ export interface Allocation {
 export type Draw = (seed: Uint8Array, attempt: number) => string
 
 const ATTEMPTS_UNIQUE = 64
+/** Runs of words `sosie scan` remembers the answer for. */
+const ASKED = 200_000
 const ATTEMPTS = 96
 const CACHE_SIZE = 50_000
 
@@ -75,7 +77,7 @@ export class Store {
       'INSERT OR IGNORE INTO value (domain, mac, mac_ci, fake, fake_ci, sealed, scannable) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
     this.#byFake = db.prepare('SELECT sealed FROM value WHERE fake = ?')
-    this.#byFakeIn = db.prepare('SELECT sealed FROM value WHERE fake = ? AND domain = ?')
+    this.#byFakeIn = db.prepare('SELECT sealed FROM value WHERE fake = ? AND domain = ? ORDER BY mac')
     this.#word = db.prepare('INSERT OR IGNORE INTO word (mac_ci) VALUES (?)')
     this.#unscan = db.prepare('UPDATE value SET scannable = 0 WHERE domain = ? AND scannable = 1')
     this.#rescan = db.prepare('UPDATE value SET mac_ci = ?, scannable = 1 WHERE domain = ? AND mac = ?')
@@ -196,11 +198,18 @@ export class Store {
     const fakes = new Set<string>()
     for (const row of this.#db.prepare('SELECT fake_ci FROM value').iterate()) fakes.add((row as { fake_ci: string }).fake_ci)
     const macKey = this.#macKey
+    // A transcript says most of its words many times, and a hash costs more than remembering what it said.
+    const asked = new Map<string, string | undefined>()
     return {
       size: reals.size,
+      isFake: (normalized) => fakes.has(normalized),
       find(normalized: string) {
         if (fakes.has(normalized)) return undefined
-        return reals.get(createHmac('sha256', macKey).update(`ci\0${normalized}`).digest('base64'))
+        if (asked.has(normalized)) return asked.get(normalized)
+        const domain = reals.get(createHmac('sha256', macKey).update(`ci\0${normalized}`).digest('base64'))
+        if (asked.size >= ASKED) asked.clear()
+        asked.set(normalized, domain)
+        return domain
       },
     }
   }
@@ -284,4 +293,6 @@ export interface ScanIndex {
   size: number
   /** The domain of the real value a normalized candidate matches; undefined when none does, or when it is also a fake. */
   find(normalized: string): string | undefined
+  /** Whether a normalized run is a fake: the words of one are the agent's to see, each of them too. */
+  isFake(normalized: string): boolean
 }

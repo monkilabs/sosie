@@ -138,7 +138,9 @@ both, and adding a source never changes another's.
 ### pass
 
 Values of a listed field come back unchanged. Use it for what your app's logic needs to be real: statuses, prices,
-reference tables such as countries. A field that passes still never shows a value the request turned back from a fake.
+reference tables such as countries. A field that passes still never shows a value the request turned back from a fake,
+except a number of under six characters, which could be any other. What a query computes from the field stays a fake:
+`sum(total)`, or `coalesce(status, 'x')`. Select the field itself.
 
 At the top, a rule holds for every source that has the table; under a source, for that one. A field that shares
 another's values cannot pass alone, or joins between them would break:

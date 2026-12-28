@@ -611,10 +611,19 @@ async function scanCommand(paths: string[]): Promise<void> {
     throw new Exit(2, fail(`Nothing to look for yet: ${why}. Start it on your own database or API, query it, and scan again.`))
   }
   const stores = dirs.map((dir) => Store.open(dir, { create: false }))
+  // A folder of transcripts takes minutes: a terminal sees how far it is, and a script nothing of it.
+  let shown = 0
+  const progress = (files: number) => {
+    if (!process.stderr.isTTY || Date.now() - shown < 200) return
+    shown = Date.now()
+    process.stderr.write(`\r  Scanning file ${files} …`)
+  }
   const result = await scan(
     paths.map((p) => resolve(p)),
     stores.map((s) => s.scanIndex()),
+    ({ files }) => progress(files),
   )
+  if (shown) process.stderr.write('\r\u001b[K')
   for (const store of stores) store.close()
 
   if (!result.files) throw new Exit(2, fail('Nothing was scanned: there is no text file there.'))

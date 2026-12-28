@@ -641,11 +641,14 @@ CREATE TABLE word (mac_ci BLOB PRIMARY KEY) WITHOUT ROWID;
   are derived from it with HKDF.
 - **Allocation.** The fake is drawn from a seed taken from the value's keyed
   hash. A fake is never the value itself, unless the value has no letter or
-  digit to fake: draws stop after a fixed number of attempts. For keys, text and bits, a fake is unique
-  within its domain: if it is taken, the seed advances, and a numeric key gets
+  digit to fake: draws stop after a fixed number of attempts. In a field, a fake is unique
+  within its domain: if it is taken, the seed advances, and an integer gets
   one more digit for every 16 draws that were taken. After 64 taken draws the next is kept, taken or not, so a domain with few
-  fakes to draw from (first names, in a large table) can give two real values one fake; a lookup by it, naming
-  two, leaves it as written. Other numbers only need to be consistent, so two real values may share a fake.
+  fakes to draw from (first names, in a large table) can give two real values one fake; a lookup by it, near its field,
+  takes one of the two, always the same, as leaving it would find whatever row really holds the fake's text. With no
+  field near, a fake that stands for two values stays as written. Computed values only need to be consistent.
+- **Timestamps** are looked up in every spelling of their instant: a space or a `T`, no zeros at the end of the fraction,
+  and each offset from -12:00 to +14:00, as a client writes one in its own zone and the database in the session's.
 - **Booleans, single bits, enums and bytes** are not stored; their fakes come from the key, and a boolean's or a
   bit's is turned back by the same flip.
 - **Lookup.** A fake compared with a field is looked up in that field's domain.
@@ -661,7 +664,7 @@ CREATE TABLE word (mac_ci BLOB PRIMARY KEY) WITHOUT ROWID;
 
 Reads every text file under the paths given, skipping `.git`, `node_modules`
 and binary files. Decodes JSON string escapes, since transcripts are JSON lines
-(`email\nkim@…`). Splits each line into words, lower-cased and without the
+(`email\nkim@…`), up to four times, as a tool's result is JSON in a string of JSON, and takes out a terminal's colours. Splits each line into words, lower-cased and without the
 punctuation around them, and compares every run of one to four words, by
 keyed hash, with the store's real values. Only distinctive values are looked
 for: values of text, numbers, uuids, IP addresses and ObjectIds (never a boolean, an enum, a date or bytes), of one to four
@@ -670,7 +673,7 @@ findings. What people group as they like is stored and compared by its digits an
 phone number (8 to 15 digits, after a `+` or in three groups or more; `00` counts as its `+`), a number of 13 to 19
 digits such as a card's, an IBAN, a MAC address and a UUID. `85,250.50` is compared as `85250.50`, and a URL of more than
 four words as a whole. A line is one finding however many values it holds; a symbolic link inside a folder is not followed. A run that is also
-a fake is not counted: it is what the agent was shown. An API's own words in
+a fake, or lies in a fake of up to eight words, is not counted: it is what the agent was shown. An API's own words in
 paths and query names are structure, and not looked for; nor is a JSON key a query built that looks like a word
 (`paid`, a key of `json_object_agg(status, n)`), nor a real value that is a name in the
 schema (a category `Data` beside a column `data`), which every transcript of a query on it holds, nor one that is a

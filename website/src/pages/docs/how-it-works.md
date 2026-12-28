@@ -20,8 +20,9 @@ lead: A core that knows no database decides every fake. Sources speak each upstr
 - **Fake by default.** Every value is faked. A value passes unchanged only when [`sosie.yml`](../configuration/) lists
   its field.
 - **Consistent.** A real value in a field always becomes the same fake. A foreign key fakes like the key it points to,
-  so `orders.user_id` matches `users.id`, and joins hold. In a SQL database, only a declared foreign key does: an id
-  kept without one fakes on its own, and only the database's own `JOIN` matches the two.
+  so `orders.user_id` matches `users.id`, and joins hold. In a SQL database, only a declared foreign key does. A
+  column that holds ids of another table without one has fakes of its own, and only the database's own `JOIN` matches the
+  two.
 - **Realistic.** The fake has the field's type and, where the field's name says so, a realistic format: emails, names,
   phone numbers, addresses. The name only picks the format; it never lets a value pass.
 - **Reversible inside Sosie only.** The store maps fakes back to real values, so queries by a fake work. Real values are

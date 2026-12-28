@@ -96,7 +96,8 @@ A second database or an API goes under `sources` too. A person is the same fake 
 
 ## Good to know
 
-- **A fake finds its row again.** `WHERE email = 'van29@example.com'` reads the real row behind that fake.
+- **A fake finds its row again.** `WHERE email = 'van29@example.com'` reads the real row behind that fake. In a big table two people can share a fake first name, and then you find one of them.
+- **After a migration, start Sosie again.** It reads the tables once, at its start.
 - **Order and ranges follow the real values,** so a sorted list of fakes looks unsorted.
 - **`LIKE '%van%'` doesn't find fakes,** because it filters the real values.
 - **What a query computes is a fake too,** such as `sum(total)`. Only `count(…)` is real.
