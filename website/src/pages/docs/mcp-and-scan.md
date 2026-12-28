@@ -98,7 +98,7 @@ npx @sosie/cli scan ~/.claude/projects
 ```
 
 It never prints the real value: only the file's full path, the line, and where the value came from: its field
-(`users.api_key`), or for a person's value the kind of field it is (`email fields`). It exits 1 when it
+(`users.api_key`), for a person's value the kind of field it is (`email fields`), or `computed values`. It exits 1 when it
 finds one.
 
 ### How it looks
@@ -108,6 +108,7 @@ finds one.
 - **Runs of words.** Each line is split into words, and every run of one to four words is compared, by keyed hash, with
   the real values in the store. The store holds no plain values to compare against.
 - **Phone numbers by their digits,** however they are grouped: `+46 70 555 01 42` finds `+46705550142`.
+- **As values stand in a sentence or a URL:** `Kim Novak's`, `@knovak`, `kim%40novak.example`.
 - **Only distinctive values:** one to four words of at least four characters, and numbers of six digits or more. Years,
   ports and line numbers are not findings.
 - **A fake is not a finding.** It is what the agent was shown.
@@ -125,6 +126,7 @@ A clean scan means that none of the values it looks for is there. It is no proof
 
 - **A value Sosie never faked,** such as one that came from a file, a log or another database.
 - **A longer text:** an address or a comment of more than four words.
+- **A phone number without its country code,** when the database holds it with one.
 - **A part of a value,** or one that was changed: a surname alone, an email written as "kim at example".
 - **What is too common to tell apart:** fewer than four characters, numbers under six digits, dates, `true` and `false`.
 

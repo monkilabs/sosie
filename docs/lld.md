@@ -345,7 +345,8 @@ set that `sosie.yml` does not name gets a line saying what in `sosie.yml` replac
 ```
   ✓ shop     db.internal:5432/shop, read-only: 42 tables, 3 views
   ✓ billing  billing.internal/v1, read-only: OpenAPI 3.1, 40 schemas, 25 GET paths
-  ✓ Every value is faked; 3 fields pass (sosie.yml)
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
+  ✓ 3 fields pass unchanged: orders.status, countries.code, countries.name
   ! shop: The login can write to 12 tables. Sosie's session is read-only, but a read-only login is safer.
 
   shop:                      postgres://localhost:7674/shop

@@ -30,7 +30,7 @@ describe('sosie init', () => {
     expect(shown).toContain('That is a Postgres database: db.internal:5432/shop')
     expect(shown).toContain('A name for it (shop): ')
     expect(shown).toContain('The variable to keep it in (SHOP_URL): ')
-    expect(shown).toContain('Set SHOP_URL in your terminal, and Sosie starts without asking for it.')
+    expect(shown).toContain('read -rs SHOP_URL && export SHOP_URL')
     expect(shown + text).not.toContain('s3cret')
     expect(text).toMatch(/^# Sosie: this project's sources/)
     expect(text).toContain('sources:\n  shop:\n    upstream: ${SHOP_URL}\n')

@@ -70,6 +70,9 @@ describe('sosie scan', () => {
     for (const text of ['+46 70 555 01 42', 'Call +46705550142 now', '{"phone":"+46 70-555 01 42"}', '+46 (70) 555.01.42', 'tel 555-010-1234', '5550101234']) {
       expect(await found(text), text).toEqual(['format:phone'])
     }
+    phones.fake('format:phone', '13800138000', unique, () => '13912345678')
+    phones.fake('format:phone', '0171-5550199', unique, () => '0172-9430011')
+    for (const text of ['138 0013 8000', '13800138000', '0171 5550199', '01715550199']) expect(await found(text), text).toEqual(['format:phone'])
     // Its fake, one digit off, a number no phone was, numbers beside each other, and a day.
     for (const text of ['+46 73 918 22 60', '+46739182260', '+46 70 555 01 43', '1234 5678', '20261228']) expect(await found(text), text).toEqual([])
     expect(await found('id 12345678')).toEqual(['users.id'])
@@ -88,6 +91,26 @@ describe('sosie scan', () => {
     expect(now.fake('format:phone', '+46 70 555 01 42', unique, () => 'another')).toBe('+46 73 918 22 60')
     expect(now.scanIndex().size).toBe(1)
     now.close()
+  })
+
+  it('finds a value in a sentence and in a URL', async () => {
+    const said = Store.open(join(mkdtempSync(join(tmpdir(), 'sosie-said-')), 'store'))
+    said.fake('format:email', 'desmond@achterberg.example', unique, () => 'kim@example.net')
+    said.fake('format:full_name', 'Desmond Achterberg', unique, () => 'Kim Novak')
+    said.fake('format:username', 'moberholtz', unique, () => 'kim_n')
+    for (const [text, domain] of [
+      ["Desmond Achterberg's account was charged twice.", 'format:full_name'],
+      ['Desmond Achterberg’s account', 'format:full_name'],
+      ["desmond@achterberg.example's order", 'format:email'],
+      ['GET /users?email=desmond%40achterberg.example&page=2 200', 'format:email'],
+      ['cc @moberholtz', 'format:username'],
+      ["Kim Novak's order, for kim%40example.net and @kim_n", undefined],
+      ['100%', undefined],
+    ] as const) {
+      const file = join(mkdtempSync(join(tmpdir(), 'sosie-said-')), 'log.txt')
+      writeFileSync(file, text)
+      expect((await scan([file], [said.scanIndex()])).findings.map((f) => f.domain), text).toEqual(domain ? [domain] : [])
+    }
   })
 
   it('finds nothing in fakes', async () => {

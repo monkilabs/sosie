@@ -26,7 +26,7 @@ npx @sosie/cli
 
 ```
   ✓ app  db.internal:3306/app, read-only: 42 tables, 3 views
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   app:                       mysql://127.0.0.1:7674/app
 ```

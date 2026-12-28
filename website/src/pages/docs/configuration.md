@@ -84,6 +84,9 @@ set -a; . ./.env; set +a
 npx @sosie/cli
 ```
 
+The shell reads the file as its own code, so a value with `&`, `$`, `#` or a space in it needs quotes there:
+`APP_URL='postgres://…?sslmode=require&connect_timeout=5'`. Without them Sosie says that the variable is not set.
+
 An agent that works in the same folder can read that file too. If it should not have the credentials, keep them out of
 the project.
 

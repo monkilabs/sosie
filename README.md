@@ -13,7 +13,7 @@
 
 ![One query's rows twice: as the database holds them, and as the agent sees them through Sosie. Kim Lindqvist is Isaac Homenick V in both orders.](assets/sosie-double.png)
 
-Sosie is a proxy that runs on your machine. You give your agent Sosie's address instead of your database's or API's, and every value it reads comes back as a realistic fake. The same real value is always the same fake, so joins still work, and code written against the fakes runs unchanged on the real data.
+Sosie is a proxy that runs on your machine. You give your agent Sosie's address instead of your database's or API's, and every value it reads comes back as a realistic fake. The same real value is always the same fake, so joins still work, and code written against the fakes runs on the real data.
 
 It works with **PostgreSQL, MySQL, MongoDB, SQL Server, REST and GraphQL**. It only reads, and it sends nothing to anyone, us included.
 
@@ -39,7 +39,11 @@ Press Enter at the first prompt, and again when it asks to download a small Post
 
 ## Use it on your own data
 
-**1. Start it** with the same command, in your project's folder. Paste your connection string at the hidden prompt. A login that can only read is safest. Sosie never saves the string: it writes a `sosie.yml` that names the variable to keep it in, and you can commit that file.
+**1. Start it** with the same command, in your project's folder. Paste your connection string at the hidden prompt. A login that can only read is safest. Sosie never saves the string: it writes a `sosie.yml` that names a variable for it, and you can commit that file. Next time, paste the string again, or set the variable first without leaving it in your shell's history:
+
+```sh
+read -rs APP_URL && export APP_URL
+```
 
 **2. Use the address it prints** wherever you used the real one: in your agent, your app, its tests or `psql`.
 
@@ -73,7 +77,7 @@ Put `npx @sosie/cli` in place of `sosie`, or install it once with `npm i -g @sos
 
 ## Settings
 
-There is one file, `sosie.yml`. It names what Sosie reads, and the fields that may stay real:
+There is one file, `sosie.yml`. It names what Sosie reads, and the fields that stay real. Your code needs that for any value it compares with, such as `status = 'paid'`:
 
 ```yaml
 pass:
@@ -81,25 +85,14 @@ pass:
 
 sources:
   app:
-    upstream: ${APP_URL}          # the variable with your connection string
-  billing:
-    upstream: ${BILLING_API_URL}
-    headers:
-      Authorization: Bearer ${BILLING_TOKEN}
+    upstream: ${APP_URL}
 ```
 
-A person is the same fake in every source. [All settings](https://monkilabs.github.io/sosie/docs/configuration/).
+A second database or an API goes under `sources` too. A person is the same fake in every source. [All settings](https://monkilabs.github.io/sosie/docs/configuration/).
 
 ## What it reads
 
-| Source | Versions | The login needs |
-| --- | --- | --- |
-| [PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) | 15 to 18 | [`SELECT`](https://monkilabs.github.io/sosie/docs/postgres/#a-read-only-login) |
-| [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) | 8.4 and 9 | `SELECT` and `SHOW VIEW` |
-| [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) | 6.0 to 8.0 | the `read` role |
-| [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) | 2019 to 2025 | `db_datareader` |
-| [REST](https://monkilabs.github.io/sosie/docs/rest/) | with or without OpenAPI | whatever the API asks for, in `headers` |
-| [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/) | by introspection or a schema file | whatever the API asks for, in `headers` |
+[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 to 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 and 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 to 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 to 2025, [REST](https://monkilabs.github.io/sosie/docs/rest/) and [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/) APIs. Each page shows how to make a login that can only read.
 
 ## Good to know
 
@@ -107,6 +100,7 @@ A person is the same fake in every source. [All settings](https://monkilabs.gith
 - **Order and ranges follow the real values,** so a sorted list of fakes looks unsorted.
 - **`LIKE '%van%'` doesn't find fakes,** because it filters the real values.
 - **What a query computes is a fake too,** such as `sum(total)`. Only `count(…)` is real.
+- **JSON that a query builds is faked by itself.** An `id` inside `json_agg(…)` points at somebody else than the column `id`. Select the columns instead.
 - **Writes and `EXPLAIN` are refused.** A query plan would show real values.
 
 ## What it doesn't protect against
@@ -114,6 +108,7 @@ A person is the same fake in every source. [All settings](https://monkilabs.gith
 - **An agent that sets out to guess.** Filters run on the real data, so many yes-or-no queries can work out a value.
 - **An agent on the same machine that goes looking.** It can read what you can, your credentials included. [Run Sosie on another host](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it) against that.
 - **What never went through Sosie,** such as a log file with real names in it.
+- **Booleans and enum labels,** such as a role. They are only shuffled among themselves, so some come back as they are.
 
 [Security](https://monkilabs.github.io/sosie/docs/security/) has the whole list, and says what Sosie keeps on your machine.
 

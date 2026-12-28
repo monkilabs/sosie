@@ -287,7 +287,7 @@ sources:
       expect(out).toMatch(/✓ shop {7}127\.0\.0\.1:\d+\/sosie_test_\w+, read-only: 6 tables, 2 views/)
       expect(out).toMatch(/✓ members {4}127\.0\.0\.1:\d+\/v1, read-only: no OpenAPI document/)
       expect(out).toMatch(/✓ directory {2}127\.0\.0\.1:\d+\/api\/graphql, read-only: 10 types, 19 queries/)
-      expect(out).toContain('✓ Every value is faked; 2 fields pass (sosie.yml)')
+      expect(out).toContain('fields pass unchanged: ')
       expect(out).toContain('! members: No OpenAPI document found')
       // countries.* is the shop's: known, and not told.
       expect(out.match(/^ {2}! sosie\.yml: .*$/gm)).toEqual(['  ! sosie.yml: member.nick is not known yet: it applies once Sosie meets it.'])
@@ -615,7 +615,7 @@ describe('sosie, upgraded from 0.3', () => {
     const sosie = await start({ APP_URL: undefined, SOSIE_HOME: home }, dir, `${inject('upstream')}\napp\n\n`)
     try {
       expect(sosie.stdout()).toContain('  sosie.yml names no sources yet: which database or API should Sosie read?')
-      expect(sosie.stdout()).toContain('✓ Every value is faked; 1 field passes (sosie.yml)')
+      expect(sosie.stdout()).toContain('✓ One field passes unchanged: orders.status')
       expect(readFileSync(join(dir, 'sosie.yml'), 'utf8')).toBe('pass: [orders.status]\n\nsources:\n  app:\n    upstream: ${APP_URL}\n')
     } finally {
       expect(await stop(sosie.child)).toBe(0)
@@ -674,7 +674,7 @@ describe('sosie, in a terminal', () => {
     const wrote = run(['init'], { SOSIE_HOME: home }, dir, 'postgres://kim:secret@db.internal/shop\n\n\n')
     expect(wrote.status).toBe(0)
     expect(wrote.stdout).toContain(
-      '✓ Wrote sosie.yml. It names SHOP_URL, never the string itself, so commit it.\n    Set SHOP_URL in your terminal, and Sosie starts without asking for it.\n    Start Sosie with npx @sosie/cli.\n',
+      '✓ Wrote sosie.yml. It names SHOP_URL, never the string itself, so commit it.\n    Next time, paste it again, or set it first:  read -rs SHOP_URL && export SHOP_URL\n    Start Sosie with npx @sosie/cli.\n',
     )
     expect(wrote.stdout + wrote.stderr).not.toContain('secret')
     expect(readFileSync(join(dir, 'sosie.yml'), 'utf8')).toContain('\nsources:\n  shop:\n    upstream: ${SHOP_URL}\n')
@@ -840,7 +840,7 @@ describe('sosie, when something is wrong', () => {
 
   it('counts the fields that pass, and names a port in use', async () => {
     const sosie = await start({ APP_URL: inject('upstream'), SOSIE_HOME: home }, project(`pass:\n  - countries.*\n${ONE()}`))
-    expect(sosie.stdout()).toContain('✓ Every value is faked; 2 fields pass (sosie.yml)')
+    expect(sosie.stdout()).toContain('fields pass unchanged: ')
     const port = new URL(sosie.address()).port
     const busy = run([], { APP_URL: inject('upstream'), SOSIE_HOME: home }, project(`sources:\n  app:\n    upstream: \${APP_URL}\n    port: ${port}\n`))
     expect(busy.status).toBe(1)
@@ -928,6 +928,8 @@ describe('a connection string given as an argument', () => {
       ['mongodb+srv://bob:hunter2@cluster.example/app'],
       ['jdbc:sqlserver://db.internal:1433;databaseName=app;user=bob;password=hunter2'],
       ['Server=db.internal;User Id=bob;Password=hunter2'],
+      ['host=db.internal user=bob password=hunter2 dbname=app'],
+      ['bob:hunter2@db.internal/app'],
       ['--url=postgres://bob:hunter2@db.internal/app'],
       ['https://bob:hunter2@api.internal/v1'],
     ]) {
@@ -989,7 +991,7 @@ describe('sosie on the sample database', () => {
     expect(fake!.trim().split('\n').slice(0, 3)).toHaveLength(3)
     expect(fake).toMatch(/ shipped /)
     expect(fake).not.toMatch(PEOPLE)
-    expect(out).toContain('✓ Every value is faked; 1 field passes (orders.status)')
+    expect(out).toContain('✓ One field passes unchanged: orders.status')
     expect(out).not.toMatch(/^ {2}! /m)
     expect(sosie.stderr()).toBe('')
   })

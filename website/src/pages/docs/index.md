@@ -60,10 +60,10 @@ The first time, there is no `sosie.yml` yet: Sosie asks for your first source at
   A name for it (app):
   The variable to keep it in (APP_URL):
   ✓ Wrote sosie.yml. It names APP_URL, never the string itself, so commit it.
-    Set APP_URL in your terminal, and Sosie starts without asking for it.
+    Next time, paste it again, or set it first:  read -rs APP_URL && export APP_URL
 
   ✓ app  db.internal:5432/app, read-only: 42 tables, 3 views
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   app:                       postgres://localhost:7674/app
   Claude Code:               claude plugin marketplace add monkilabs/sosie
@@ -158,7 +158,8 @@ same goes for ids in API paths (`/users/87`) and GraphQL arguments (`user(id: "8
 
 ## 4. Let through what must be real
 
-If a fake breaks your app's logic, a status that must be a real one, list that field in `sosie.yml`:
+Code that compares a value with a fixed one, such as `status = 'paid'`, needs the real one: a status kept as text comes
+back as any other word. List such a field in `sosie.yml`:
 
 ```yaml
 pass:
@@ -211,6 +212,11 @@ Then the command is just `sosie`: `sosie`, `sosie init`, `sosie mcp` and `sosie 
   order; `WHERE total > 100` compares real totals.
 - **Values a query computes are fakes too.** `sum(total)`, `avg(total)` and `max(id)` come back as fakes, which add up to
   nothing. `count(…)` is real.
+- **JSON that a query builds is faked by itself.** The `id` inside `json_agg(…)` or `json_build_object(…)` is another fake
+  than the column `id`, so it points at somebody else, and `pass` has no effect there. Select the columns themselves.
+- **Booleans and enum labels are only shuffled** among themselves, so some come back as they are.
+- **A fake phone number can belong to somebody.** Don't call one, or send it a message. Fake emails are safe: they end in
+  `example.com`, `.net` or `.org`.
 - **`EXPLAIN` is refused,** because a plan shows the real values. Read your query plans without Sosie.
 - **Partial matches do not find fakes.** `LIKE '%van%'` filters the real values, so a piece of a fake finds nothing.
 - **Binary results** (asyncpg, pgx, JDBC) are the fakes written as Postgres would send them. A type Sosie cannot write

@@ -17,8 +17,20 @@ export function tokens(text: string): string[] {
  * One form for every spelling of the same value: 'Kim  NOVAK.' and 'kim novak' are both 'kim novak', and a phone
  * number is its digits, however they are grouped.
  */
-export function normalize(text: string): string {
-  return isPhone(text) ? phoneForm(text)! : tokens(text).join(' ')
+export function normalize(text: string, domain?: string): string {
+  return (domain === PHONES || isPhone(text) ? phoneForm(text) : undefined) ?? tokens(text).join(' ')
+}
+
+/** Where phone numbers are kept: there a plain 13800138000 is one too, which elsewhere may be an account. */
+const PHONES = 'format:phone'
+
+/**
+ * The ways a value may stand in a sentence: 'kim novak', and in "Kim Novak's order" with an 's, or as a handle after
+ * an @. Not taken off when a transcript is split, as a real value may end or begin that way.
+ */
+export function spellings(run: string): string[] {
+  const bare = run.replace(/^@/, '').replace(/['’]s$/, '')
+  return bare === run || bare.length < 4 ? [run] : [run, bare]
 }
 
 /** Most words a scanned value may have. A phone number may have more. */

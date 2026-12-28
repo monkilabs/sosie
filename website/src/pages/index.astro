@@ -216,7 +216,8 @@ const columns = ['full_name', 'email', 'status', 'total'];
   <span class="ok">✓</span> shop     db.internal:5432/shop, read-only: 42 tables, 3 views
   <span class="ok">✓</span> billing  api.internal/v1, read-only: OpenAPI 3.1, 24 schemas, 41 GET paths
   <span class="ok">✓</span> catalog  api.internal/graphql, read-only: 31 types, 12 queries
-  <span class="ok">✓</span> Every value is faked; 3 fields pass (sosie.yml)
+  <span class="ok">✓</span> Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
+  <span class="ok">✓</span> 3 fields pass unchanged: orders.status, countries.code, countries.name
 
   shop:                      postgres://localhost:7674/shop
   billing:                   http://localhost:7675/v1

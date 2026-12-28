@@ -26,7 +26,7 @@ npx @sosie/cli
 
 ```
   ✓ app  db.internal:5432/app, read-only: 42 tables, 3 views
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   app:                       postgres://localhost:7674/app
 ```

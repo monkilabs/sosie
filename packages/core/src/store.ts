@@ -150,8 +150,8 @@ export class Store {
     const stored = this.#get.get(domain, mac) as { fake: string; mac_ci: Uint8Array; scannable: number } | undefined
     const fake = stored?.fake ?? this.#allocate(domain, real, mac, allocation, draw)
     // An earlier version compared phone numbers as they were written, and not at all in five groups or more.
-    if (stored && allocation.scannable && normalize(real).startsWith('#')) {
-      const form = this.#macCi(real)
+    if (stored && allocation.scannable && normalize(real, domain).startsWith('#')) {
+      const form = this.#macCi(real, domain)
       if (!stored.scannable || !form.equals(stored.mac_ci)) this.#rescan.run(form, domain, mac)
     }
     if (this.#cache.size >= CACHE_SIZE) this.#cache.clear()
@@ -231,7 +231,7 @@ export class Store {
         if (!allocation.unique || attempt >= ATTEMPTS_UNIQUE || !this.#taken.get(domain, candidate)) break
       }
       const scannable = allocation.scannable && distinctive(real) ? 1 : 0
-      this.#insert.run(domain, mac, this.#macCi(real), candidate, normalize(candidate), this.#seal(real), scannable)
+      this.#insert.run(domain, mac, this.#macCi(real, domain), candidate, normalize(candidate, domain), this.#seal(real), scannable)
       this.#db.exec('COMMIT')
       return candidate
     } catch (error) {
@@ -245,8 +245,8 @@ export class Store {
     return createHmac('sha256', this.#macKey).update(real).digest()
   }
 
-  #macCi(real: string): Buffer {
-    return createHmac('sha256', this.#macKey).update(`ci\0${normalize(real)}`).digest()
+  #macCi(real: string, domain?: string): Buffer {
+    return createHmac('sha256', this.#macKey).update(`ci\0${normalize(real, domain)}`).digest()
   }
 
   #seal(real: string): Buffer {

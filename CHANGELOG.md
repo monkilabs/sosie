@@ -7,6 +7,9 @@ Easier to start with. Somebody who had never seen Sosie tried it, and this relea
 
 - `sosie scan` finds a phone number by its digits, however it is grouped. Before, it missed one written in five groups
   or more, such as `+46 70 555 01 42`. The numbers an earlier version stored are found once Sosie reads them again.
+- `sosie scan` finds a value as it stands in a sentence or a URL: `Kim Novak's`, `@knovak`, `kim%40novak.example`.
+- Sosie says at its start that booleans and enum labels are only shuffled, so some come back as they are, and names the
+  fields that pass unchanged.
 - `sosie scan` names a person's kind of field as `email fields`, no longer as `format:email`. After only the sample has
   run, it says that the sample's people are made up, no longer that Sosie has faked nothing.
 - A connection string given as an argument is refused with the reason, and never repeated on the screen. Before, it came
@@ -15,8 +18,8 @@ Easier to start with. Somebody who had never seen Sosie tried it, and this relea
   command, and what it exits with. `sosie help` and `sosie version` work.
 - Starting Sosie twice says that another one serves a source of the same name, which `sosie mcp` could not tell apart.
 - The questions at the first start say what they ask for, and a database that nothing has connected to yet has no `✓`.
-- One wrong field in `sosie.yml` is one error, no longer two.
-- The docs say what `sosie scan` can't find, that an agent can guess a value through filters wherever Sosie runs, and how
+- One wrong field or format in `sosie.yml` is one error, no longer two.
+- The docs say that JSON which a query builds is faked by itself, what `sosie scan` can't find, that an agent can guess a value through filters wherever Sosie runs, and how
   to set a variable without leaving it in the shell's history.
 
 ## 0.7.1, 24 December 2026

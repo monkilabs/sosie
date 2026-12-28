@@ -26,7 +26,7 @@ npx @sosie/cli
 
 ```
   ✓ app  db.internal:27017/app, read-only: 12 collections, 1 view
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   app:                       mongodb://127.0.0.1:7674/app?directConnection=true
 ```

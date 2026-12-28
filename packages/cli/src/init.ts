@@ -87,7 +87,8 @@ export async function init(file: string, terminal: Terminal, sources: Source[], 
   // An empty sosie.yml is written as a new one is, with its header.
   writeFileSync(file, !existing?.trim() ? `${HEADER}${block}` : `${existing}${existing.endsWith('\n') ? '' : '\n'}\n${block}`)
   say(ok(`Wrote sosie.yml. It names ${variable}, never the string itself, so commit it.`))
-  say(`    Set ${variable} in your terminal, and Sosie starts without asking for it.`)
+  // Not `export X='…'`: that line would stay in the shell's history, with the password in it.
+  say(process.platform === 'win32' ? `    Next time, paste it again, or set ${variable} in your terminal first.` : `    Next time, paste it again, or set it first:  read -rs ${variable} && export ${variable}`)
   return { name, variable, value }
 }
 

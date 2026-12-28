@@ -158,7 +158,9 @@ async function main(argv: string[]): Promise<void> {
   const command = asked === undefined ? undefined : (ALIASES[asked] ?? asked)
   if (command !== undefined && !HELP[command]) {
     const meant = suggest(command, Object.keys(HELP))
-    throw new Exit(2, fail(`There is no command ${command}.${meant ? ` Did you mean sosie${meant === 'start' ? '' : ` ${meant}`}?` : ''} See sosie --help.`))
+    // Quoted only when it looks like a word: anything else may hold a secret.
+    const said = /^[\w-]{1,40}$/.test(command) ? `There is no command ${command}.` : 'That is no command.'
+    throw new Exit(2, fail(`${said}${meant ? ` Did you mean sosie${meant === 'start' ? '' : ` ${meant}`}?` : ''} See sosie --help.`))
   }
   if (values.help || first === 'help') return void process.stdout.write(command ? HELP[command]! : USAGE)
   if (command === 'mcp') return mcp()
@@ -170,7 +172,12 @@ async function main(argv: string[]): Promise<void> {
 /** A connection string, whole or in SQL Server's words, or a URL with a password in it. */
 function holdsCredentials(given: string): boolean {
   const arg = given.replace(/^--?[a-z-]+=/i, '')
-  return /^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i.test(arg) || /^(jdbc:)?(postgres(ql)?|mysql|mongodb(\+srv)?|sqlserver|mssql):/i.test(arg) || /(^|;)\s*(password|pwd)\s*=/i.test(arg)
+  return (
+    /^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i.test(arg) ||
+    /^(jdbc:)?(postgres(ql)?|mysql|mongodb(\+srv)?|sqlserver|mssql):/i.test(arg) ||
+    /^[^\s/:@]+:[^\s@]+@[^\s@]/.test(arg) ||
+    /(^|[;\s])(password|pwd)\s*=/i.test(arg)
+  )
 }
 
 /* sosie init */
@@ -373,7 +380,7 @@ async function start(): Promise<void> {
 
   const width = Math.max(...plans.map((p) => p.config.name.length))
   // Fields each source has: a rule kept for fields a source may meet later passes none yet.
-  const passing = rules.reduce((n, r, i) => n + schemas[i]!.entities.reduce((m, e) => m + e.fields.filter((f) => r.pass.has(f.id)).length, 0), 0)
+  const passing = [...new Set(rules.flatMap((r, i) => schemas[i]!.entities.flatMap((e) => e.fields.filter((f) => r.pass.has(f.id)).map((f) => f.id))))]
   const hosts = [...new Set(plans.map((p) => p.config.host))].filter((host) => !loopback(host))
   // A source holding a rule whose field it does not know yet, its own or one of the top's no source knows, says why
   // such a rule may never apply.
@@ -382,7 +389,8 @@ async function start(): Promise<void> {
   const lines = [
     '',
     ...plans.map((plan, i) => ok(`${plan.config.name.padEnd(width)}  ${connections[i]!.label}, read-only: ${connections[i]!.summary}`)),
-    ok(passing ? `Every value is faked; ${passing} ${passing === 1 ? 'field passes' : 'fields pass'} (${sample ? 'orders.status' : FILE})` : 'Every value is faked'),
+    ok(`Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is`),
+    ...(passing.length ? [ok(`${passing.length === 1 ? 'One field passes' : `${passing.length} fields pass`} unchanged: ${passing.slice(0, 8).join(', ')}${passing.length > 8 ? `, and ${passing.length - 8} more` : ''}`)] : []),
     ...plans.flatMap((plan, i) => connections[i]!.warnings.map((w) => warn(`${plan.config.name}: ${w}`))),
     ...rules.flatMap((r) => r.warnings).map(warn),
     ...unmetRules(rules, FILE).map(warn),
@@ -589,6 +597,9 @@ async function mcp(): Promise<void> {
 
 /* sosie scan */
 
+/** Where a value came from, in words: 'email fields', 'computed values', or the field, 'users.api_key'. */
+const placeOf = (domain: string) => domain.replace(/^format:(.*)$/, '$1 fields').replace(/^computed:.*$/, 'computed values')
+
 async function scanCommand(paths: string[]): Promise<void> {
   if (!paths.length) throw new Exit(2, fail('Which files or folders? For example: sosie scan ~/.claude/projects'))
   for (const path of paths) if (!existsSync(path)) throw new Exit(2, fail(`No such file or folder: ${path}`))
@@ -606,7 +617,7 @@ async function scanCommand(paths: string[]): Promise<void> {
   for (const store of stores) store.close()
 
   const files = `${result.files} ${result.files === 1 ? 'file' : 'files'}`
-  for (const f of result.findings) process.stdout.write(`${found(`${f.file}:${f.line}`)}  a real value from ${f.domain.replace(/^format:(.*)$/, '$1 fields')}\n`)
+  for (const f of result.findings) process.stdout.write(`${found(`${f.file}:${f.line}`)}  a real value from ${placeOf(f.domain)}\n`)
   if (result.findings.length) {
     const n = result.findings.length
     process.stdout.write(`  ${n} real ${n === 1 ? 'value' : 'values'} found in ${files}.\n`)

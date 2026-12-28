@@ -2,7 +2,7 @@ import { createReadStream, openSync, readSync, closeSync, readdirSync, statSync 
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ScanIndex } from './store.js'
-import { MAX_GROUPS, MAX_WORDS, phoneForm, tokens } from './text.js'
+import { MAX_GROUPS, MAX_WORDS, phoneForm, spellings, tokens } from './text.js'
 
 export interface Finding {
   file: string
@@ -59,9 +59,20 @@ function unescape(text: string): string {
   )
 }
 
+/** What a URL escapes, as it is: kim%40novak.example is an email in a log. */
+function decoded(text: string): string {
+  return text.replace(/(?:%[0-9a-f]{2})+/gi, (escaped) => {
+    try {
+      return decodeURIComponent(escaped)
+    } catch {
+      return escaped
+    }
+  })
+}
+
 /** The domain of the first real value in a line of text. */
 export function findIn(text: string, indexes: ScanIndex[]): string | undefined {
-  const words = tokens(unescape(text))
+  const words = tokens(decoded(unescape(text)))
   for (let i = 0; i < words.length; i++) {
     let run = ''
     for (let n = 0; n < MAX_GROUPS && i + n < words.length; n++) {
@@ -70,8 +81,10 @@ export function findIn(text: string, indexes: ScanIndex[]): string | undefined {
       const phone = phoneForm(run)
       if (n >= MAX_WORDS && !/^[\d\s().\/+-]+$/.test(run)) break
       for (const index of indexes) {
-        const domain = (n < MAX_WORDS ? index.find(run) : undefined) ?? (phone && index.find(phone))
-        if (domain) return domain
+        for (const form of [...(n < MAX_WORDS ? spellings(run) : []), ...(phone ? [phone] : [])]) {
+          const domain = index.find(form)
+          if (domain) return domain
+        }
       }
     }
   }

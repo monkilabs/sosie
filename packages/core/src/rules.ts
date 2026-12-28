@@ -134,6 +134,7 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
       for (const [id, format] of Object.entries(set.format)) {
         if (typeof format !== 'string' || !FORMATS.includes(format as Format)) {
           const hint = typeof format === 'string' ? suggest(format, [...FORMATS]) : undefined
+          if (shared) rules.applied.add(`format:${id}`) // Told here, and not again as a field that no source has.
           problems.push(`${where(shared)} ${String(format)} is not a format.${hint ? ` Did you mean ${hint}?` : ''} Formats: ${FORMATS.join(', ')}.`)
         } else if (fields.has(id)) {
           rules.format.set(id, format as Format)
