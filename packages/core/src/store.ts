@@ -37,6 +37,8 @@ export interface Allocation {
 export type Draw = (seed: Uint8Array, attempt: number) => string
 
 const ATTEMPTS_UNIQUE = 64
+/** Runs of words `sosie scan` remembers the answer for. */
+const ASKED = 200_000
 const ATTEMPTS = 96
 const CACHE_SIZE = 50_000
 
@@ -59,6 +61,7 @@ export class Store {
   readonly #byFakeIn: StatementSync
   readonly #word: StatementSync
   readonly #unscan: StatementSync
+  readonly #rescan: StatementSync
   /** Keys already kept as words this run: each is written once. */
   readonly #words = new Set<string>()
 
@@ -68,15 +71,16 @@ export class Store {
     this.#macKey = derive('sosie mac')
     this.#sealKey = derive('sosie seal')
     this.#seedKey = derive('sosie seed')
-    this.#get = db.prepare('SELECT fake FROM value WHERE domain = ? AND mac = ?')
+    this.#get = db.prepare('SELECT fake, mac_ci, scannable FROM value WHERE domain = ? AND mac = ?')
     this.#taken = db.prepare('SELECT 1 FROM value WHERE domain = ? AND fake = ? LIMIT 1')
     this.#insert = db.prepare(
       'INSERT OR IGNORE INTO value (domain, mac, mac_ci, fake, fake_ci, sealed, scannable) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
     this.#byFake = db.prepare('SELECT sealed FROM value WHERE fake = ?')
-    this.#byFakeIn = db.prepare('SELECT sealed FROM value WHERE fake = ? AND domain = ?')
+    this.#byFakeIn = db.prepare('SELECT sealed FROM value WHERE fake = ? AND domain = ? ORDER BY mac')
     this.#word = db.prepare('INSERT OR IGNORE INTO word (mac_ci) VALUES (?)')
     this.#unscan = db.prepare('UPDATE value SET scannable = 0 WHERE domain = ? AND scannable = 1')
+    this.#rescan = db.prepare('UPDATE value SET mac_ci = ?, scannable = 1 WHERE domain = ? AND mac = ?')
   }
 
   /** Open a store, creating its folder, key and tables on first use. Several Sosies may open one at once. */
@@ -145,8 +149,14 @@ export class Store {
     if (cached !== undefined) return cached
 
     const mac = this.#mac(real)
-    let fake = (this.#get.get(domain, mac) as { fake: string } | undefined)?.fake
-    if (fake === undefined) fake = this.#allocate(domain, real, mac, allocation, draw)
+    const stored = this.#get.get(domain, mac) as { fake: string; mac_ci: Uint8Array; scannable: number } | undefined
+    const fake = stored?.fake ?? this.#allocate(domain, real, mac, allocation, draw)
+    // Looked for again: a field that passed for a while shows fakes again, and an earlier version compared a phone
+    // number as it was written, and not at all in five groups or more.
+    if (stored && allocation.scannable && distinctive(real)) {
+      const form = this.#macCi(real, domain)
+      if (!stored.scannable || !form.equals(stored.mac_ci)) this.#rescan.run(form, domain, mac)
+    }
     if (this.#cache.size >= CACHE_SIZE) this.#cache.clear()
     this.#cache.set(cacheKey, fake)
     return fake
@@ -188,11 +198,18 @@ export class Store {
     const fakes = new Set<string>()
     for (const row of this.#db.prepare('SELECT fake_ci FROM value').iterate()) fakes.add((row as { fake_ci: string }).fake_ci)
     const macKey = this.#macKey
+    // A transcript says most of its words many times, and a hash costs more than remembering what it said.
+    const asked = new Map<string, string | undefined>()
     return {
       size: reals.size,
+      isFake: (normalized) => fakes.has(normalized),
       find(normalized: string) {
         if (fakes.has(normalized)) return undefined
-        return reals.get(createHmac('sha256', macKey).update(`ci\0${normalized}`).digest('base64'))
+        if (asked.has(normalized)) return asked.get(normalized)
+        const domain = reals.get(createHmac('sha256', macKey).update(`ci\0${normalized}`).digest('base64'))
+        if (asked.size >= ASKED) asked.clear()
+        asked.set(normalized, domain)
+        return domain
       },
     }
   }
@@ -224,7 +241,7 @@ export class Store {
         if (!allocation.unique || attempt >= ATTEMPTS_UNIQUE || !this.#taken.get(domain, candidate)) break
       }
       const scannable = allocation.scannable && distinctive(real) ? 1 : 0
-      this.#insert.run(domain, mac, this.#macCi(real), candidate, normalize(candidate), this.#seal(real), scannable)
+      this.#insert.run(domain, mac, this.#macCi(real, domain), candidate, normalize(candidate, domain), this.#seal(real), scannable)
       this.#db.exec('COMMIT')
       return candidate
     } catch (error) {
@@ -238,8 +255,8 @@ export class Store {
     return createHmac('sha256', this.#macKey).update(real).digest()
   }
 
-  #macCi(real: string): Buffer {
-    return createHmac('sha256', this.#macKey).update(`ci\0${normalize(real)}`).digest()
+  #macCi(real: string, domain?: string): Buffer {
+    return createHmac('sha256', this.#macKey).update(`ci\0${normalize(real, domain)}`).digest()
   }
 
   #seal(real: string): Buffer {
@@ -276,4 +293,6 @@ export interface ScanIndex {
   size: number
   /** The domain of the real value a normalized candidate matches; undefined when none does, or when it is also a fake. */
   find(normalized: string): string | undefined
+  /** Whether a normalized run is a fake: the words of one are the agent's to see, each of them too. */
+  isFake(normalized: string): boolean
 }

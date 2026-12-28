@@ -345,7 +345,8 @@ set that `sosie.yml` does not name gets a line saying what in `sosie.yml` replac
 ```
   ✓ shop     db.internal:5432/shop, read-only: 42 tables, 3 views
   ✓ billing  billing.internal/v1, read-only: OpenAPI 3.1, 40 schemas, 25 GET paths
-  ✓ Every value is faked; 3 fields pass (sosie.yml)
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
+  ✓ 3 fields pass unchanged: orders.status, countries.code, countries.name
   ! shop: The login can write to 12 tables. Sosie's session is read-only, but a read-only login is safer.
 
   shop:                      postgres://localhost:7674/shop
@@ -640,11 +641,14 @@ CREATE TABLE word (mac_ci BLOB PRIMARY KEY) WITHOUT ROWID;
   are derived from it with HKDF.
 - **Allocation.** The fake is drawn from a seed taken from the value's keyed
   hash. A fake is never the value itself, unless the value has no letter or
-  digit to fake: draws stop after a fixed number of attempts. For keys, text and bits, a fake is unique
-  within its domain: if it is taken, the seed advances, and a numeric key gets
+  digit to fake: draws stop after a fixed number of attempts. In a field, a fake is unique
+  within its domain: if it is taken, the seed advances, and an integer gets
   one more digit for every 16 draws that were taken. After 64 taken draws the next is kept, taken or not, so a domain with few
-  fakes to draw from (first names, in a large table) can give two real values one fake; a lookup by it, naming
-  two, leaves it as written. Other numbers only need to be consistent, so two real values may share a fake.
+  fakes to draw from (first names, in a large table) can give two real values one fake; a lookup by it, near its field,
+  takes one of the two, always the same, as leaving it would find whatever row really holds the fake's text. With no
+  field near, a fake that stands for two values stays as written. Computed values only need to be consistent.
+- **Timestamps** are looked up in every spelling of their instant: a space or a `T`, no zeros at the end of the fraction,
+  and each offset from -12:00 to +14:00, as a client writes one in its own zone and the database in the session's.
 - **Booleans, single bits, enums and bytes** are not stored; their fakes come from the key, and a boolean's or a
   bit's is turned back by the same flip.
 - **Lookup.** A fake compared with a field is looked up in that field's domain.
@@ -660,35 +664,38 @@ CREATE TABLE word (mac_ci BLOB PRIMARY KEY) WITHOUT ROWID;
 
 Reads every text file under the paths given, skipping `.git`, `node_modules`
 and binary files. Decodes JSON string escapes, since transcripts are JSON lines
-(`email\nkim@…`). Splits each line into words, lower-cased and without the
+(`email\nkim@…`), up to four times, as a tool's result is JSON in a string of JSON, and takes out a terminal's colours. Splits each line into words, lower-cased and without the
 punctuation around them, and compares every run of one to four words, by
 keyed hash, with the store's real values. Only distinctive values are looked
 for: values of text, numbers, uuids, IP addresses and ObjectIds (never a boolean, an enum, a date or bytes), of one to four
 words and at least four characters, and numbers of six digits or more, so years, ports and line numbers are not
-findings. A line is one finding however many values it holds; a symbolic link inside a folder is not followed. A run that is also
-a fake is not counted: it is what the agent was shown. An API's own words in
+findings. What people group as they like is stored and compared by its digits and letters alone, in up to nine groups: a
+phone number (8 to 15 digits, after a `+` or in three groups or more; `00` counts as its `+`), a number of 13 to 19
+digits such as a card's, an IBAN, a MAC address and a UUID. `85,250.50` is compared as `85250.50`, and a URL of more than
+four words as a whole. A line is one finding however many values it holds; a symbolic link inside a folder is not followed. A run that is also
+a fake, or lies in a fake of up to eight words, is not counted: it is what the agent was shown. An API's own words in
 paths and query names are structure, and not looked for; nor is a JSON key a query built that looks like a word
 (`paid`, a key of `json_object_agg(status, n)`), nor a real value that is a name in the
 schema (a category `Data` beside a column `data`), which every transcript of a query on it holds, nor one that is a
 word a field's json document has for a key (a network `LinkedIn`, beside a key `linkedin`), whichever Sosie met first:
 the store keeps those words' keyed hashes. A key of JSON a query built is the client's, and does not count. A key that
 is no word (an email, a name) is looked for. When Sosie starts with a field under `pass`, the values it was faked with
-before, in its own domain, are no longer looked for. A real value that is
+before, in its own domain, are no longer looked for; once it no longer passes, each is again as it is read. A real value that is
 a common word held as text rather than an enum (a role `admin`, a status
 `paid`) is looked for like any other, so a transcript that uses the word is a
 finding: such a field belongs under `pass` in `sosie.yml`, and a field that
 passes is neither stored nor looked for. A finding from a domain of no entity
 (`*.error`, an error's body) cannot pass: it may be any value an API quotes. It never prints the real value, and
-exits 1 if it finds one, so CI can run it.
+exits 1 if it finds one.
 
 ```
-  ✗ /home/kim/.claude/projects/app/2026-11-02.jsonl:1203  a real value from format:email
+  ✗ /home/kim/.claude/projects/app/2026-11-02.jsonl:1203  a real value from email fields
   1 real value found in 412 files.
 ```
 
 Each path is printed in full. The plugin reads these lines, so their form is an interface: `✗ <file>:<line>  a real
 value from <domain>`. The domain is where the store keeps the value: a field's id (`users.id`), a format's
-(`format:email`, shared by every field of that format), `objectid`, or `computed:<type>`. Two domains that hold the
+(`format:email`, shared by every field of that format, printed as `email fields`), `objectid`, or `computed:<type>`. Two domains that hold the
 same value name whichever the index met last.
 
 ## Core: `sosie mcp`
@@ -872,7 +879,9 @@ returns `max-rows` rows and a notice.
 Tables, views, materialised views and foreign tables; columns, types, enum
 labels, single-column primary and unique keys, and foreign keys (each column
 of a composite one), read once from `pg_catalog` and mapped to the neutral
-schema; and the names of user-defined functions, operators and types. Field ids are `table.column`, or `schema.table.column` outside
+schema; and the names of user-defined functions, operators and types, which make a query one on data. An extension's
+operator in compiled code (`citext`'s `=`) is none: it reads no rows, and psql's `\d` compares the catalogs with an
+operator of that name. Field ids are `table.column`, or `schema.table.column` outside
 `public`. A partition's columns are its parent's fields. A view column shares
 the values of the column it selects unchanged, read from the view's own
 definition (`pg_get_viewdef`) with Postgres's parser: `SELECT u.email FROM

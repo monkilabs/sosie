@@ -330,8 +330,9 @@ substituted, links an API returns, and transcripts kept afterwards.
   only Sosie's address; the site's *Over Tailscale* page has the steps, tested.
   The plugin's skill tells the agent never to look for them; that is advice a
   working agent follows, not a wall.
-- **Inference through filters.** A query filters on real data, so a careful
-  sequence of queries can answer yes-or-no questions about it.
+- **Guessing through filters.** A query filters on real data, so a careful
+  sequence of yes-or-no queries can work out a value, letter by letter, on
+  whichever host Sosie runs.
 - **Decoding by comparison.** A value a query computes is faked consistently,
   so an agent set on it can compute fakes of values it chose (`chr(65)`) beside
   fakes of real ones (`substr(email, 1, 1)`) and match them. Like filters, this

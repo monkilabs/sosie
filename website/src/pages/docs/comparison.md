@@ -83,10 +83,10 @@ make and refresh, no extension to install in the database, no rule to write per 
 A masked copy needs a database to restore into and a job that keeps it fresh; PostgreSQL Anonymizer, the extension and
 a rule on each column; hoop.dev, a sidecar that joins a hoop.dev organization, with one masking rule on its free tier.
 
-### Proof afterwards
+### A check afterwards
 
 [`sosie scan`](../mcp-and-scan/#sosie-scan) reads transcripts and logs, finds any real value that passed through Sosie
-by its keyed hash, and exits 1 when it does, so CI can run it. None of the others checks what reached the agent's
+by its keyed hash, and exits 1 when it does. [It has limits](../mcp-and-scan/#what-it-cannot-find). None of the others checks what reached the agent's
 transcript: Tonic's Privacy Hub reports which columns are protected, and hoop.dev logs each session and what it masked.
 
 ## Where another tool fits better

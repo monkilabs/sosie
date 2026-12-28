@@ -264,7 +264,10 @@ describe('rules for each source', () => {
     const shared = { pass: ['order.status'], format: { 'users.nick': 'username' } }
     expect(refused(() => rulesFor(shop, { shared, source: 'shop' }))).toEqual(["sosie.yml: users.nick is not a field of shop's users. A rule for one source goes under it."])
     const forCrm = rulesFor(crm, { shared: { pass: ['order.status'] }, source: 'crm' })
-    expect(unheldRules({ pass: ['order.status'] }, [forCrm.applied])).toEqual(['sosie.yml: order.status is not a table of any source.'])
+    expect(unheldRules({ pass: ['order.status'] }, [forCrm.applied])).toEqual(['sosie.yml: order.status names no table of any source.'])
+    expect(unheldRules({ pass: ['order.status'] }, [forCrm.applied], 'sosie.yml', ['orders.status', 'users.email'])).toEqual([
+      'sosie.yml: order.status names no table of any source. Did you mean orders.status?',
+    ])
   })
 
   it('checks a source’s own rules against its schema alone', () => {
@@ -312,6 +315,6 @@ describe('rules for each source', () => {
       error = e
     }
     expect(error).toBeInstanceOf(RulesError)
-    expect(unheldRules(shared, [(error as RulesError).applied!])).toEqual(['sosie.yml: order.status is not a table of any source.'])
+    expect(unheldRules(shared, [(error as RulesError).applied!])).toEqual(['sosie.yml: order.status names no table of any source.'])
   })
 })

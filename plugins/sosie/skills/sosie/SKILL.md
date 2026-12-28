@@ -64,6 +64,10 @@ This is how Sosie works, not a bug, and not a reason to work around it.
   fake matches nothing. Compare whole values.
 - **Computed values are faked by type.** `length(email)`, `max(id)` and `sum(total)` are fakes of the computed value,
   not computed from the fakes you saw. `count(…)` passes.
+- **JSON that a query builds is computed too.** An `id` inside `json_agg(…)`, `json_build_object(…)` or `to_json(…)` is not
+  the fake that the column `id` shows: it points at another row, and looking it up finds somebody else. Select the columns
+  themselves, with a join, and put them together yourself.
+- **Booleans and enum labels are shuffled among themselves.** Do not take `active = true` for a fact about that row.
 - **A bare boolean filters the real value.** `WHERE active` filters the real ones, while the fakes may show flipped
   ones. Write `active = true`, which is turned back.
 - **A value Sosie never showed** is used as written, and matches whatever real value it happens to be.
@@ -122,4 +126,4 @@ Code written against the fakes runs unchanged on the real data: the same tables,
 
 `npx @sosie/cli scan <files or folders>` searches transcripts, logs or any text files for a real value that passed
 through Sosie. It prints the file, the line and where each one it finds came from, never the value: its field, or for
-a person's value the format it shares (`format:email`). It exits 1 when it finds one. It compares with the store on the machine where Sosie ran, so it runs there.
+a person's value the kind of field it is (`email fields`). It exits 1 when it finds one. It compares with the store on the machine where Sosie ran, so it runs there.

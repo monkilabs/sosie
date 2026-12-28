@@ -52,13 +52,12 @@ export function planner(schema: Schema, rules: Rules): (field: Field) => FieldPl
     } else {
       const given = field.format && (FORMATS as readonly string[]).includes(field.format) ? (field.format as Format) : undefined
       const format = rules.format.get(field.id) ?? given ?? (field.type.kind === 'string' ? formatByName(field, entity) : undefined)
-      // Bits as text: a short field has few fakes to draw from, and two values sharing one would find neither by it.
-      const unique = !!field.key || !!field.references || ['string', 'uuid', 'bits'].includes(field.type.kind)
       plan =
         format && PERSONAL.has(format)
           ? { domain: `format:${format}`, format, unique: true }
-          : // A learned field may hold another type next time: its fakes are drawn for the value's own type.
-            { domain: field.id, unique, ...(!learned && { type: field.type }), ...(format && { format }), ...(field.words && { words: true }) }
+          : // Unique, whatever it holds: of a category's or a rating's few numbers, two on one fake would find the
+            // wrong rows by it. A learned field may hold another type next time: its fakes are drawn for the value's own type.
+            { domain: field.id, unique: true, ...(!learned && { type: field.type }), ...(format && { format }), ...(field.words && { words: true }) }
     }
     plans.set(field.id, plan)
     return plan

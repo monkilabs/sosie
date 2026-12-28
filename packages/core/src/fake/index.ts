@@ -5,7 +5,7 @@ import type { Store } from '../store.js'
 import type { Faker, Field, FieldType, Pace, RequestScope, Schema, Value } from '../source.js'
 import { formatByName, PERSONAL, type Format } from './formats.js'
 import { Random, shape } from './random.js'
-import { fakeScalar, type ScalarKind } from './types.js'
+import { timestampSpellings, fakeScalar, type ScalarKind } from './types.js'
 
 const SCANNABLE = new Set<FieldType['kind']>(['string', 'integer', 'decimal', 'uuid', 'ip', 'objectid'])
 const TRUE = /^(t|true|y|yes|on|1)$/i
@@ -302,7 +302,7 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
       if (typeof node === 'string') return scalar(node, { kind: 'string' }, leafDomain, { unique: true, ...(format && { format }) })
       if (typeof node === 'number') {
         const kind = Number.isInteger(node) ? 'integer' : 'decimal'
-        return Number(scalar(String(node), { kind }, leafDomain, { unique: false }))
+        return Number(scalar(String(node), { kind }, leafDomain, { unique: true }))
       }
       if (typeof node === 'boolean') return flips(leafDomain) ? !node : node
       return null
@@ -451,8 +451,13 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
             if (fakeValue === '0' || fakeValue === '1') return label(flip(fakeValue, plan.domain), fakeValue)
           // falls through
           default: {
-            const reals = store.reals(fakeValue, plan.domain)
-            return reals.length === 1 ? record(reals[0]!, fakeValue) : undefined
+            // Where a field has more values than fakes to draw from (first names, in a large table), two share one. The
+            // first is taken: left as written, the fake would find whatever row really holds it, another person's.
+            for (const spelling of type.kind === 'datetime' ? timestampSpellings(fakeValue) : [fakeValue]) {
+              const [real] = store.reals(spelling, plan.domain)
+              if (real !== undefined) return record(real, fakeValue)
+            }
+            return undefined
           }
         }
       }

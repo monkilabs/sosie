@@ -16,14 +16,17 @@ sources:
     upstream: ${APP_URL}
 ```
 
+Then start Sosie, and paste `mongodb://readonly:…@db.internal:27017/app` when it asks. Or set the variable first:
+
 ```sh
-export APP_URL='mongodb://readonly:…@db.internal:27017/app'
+# Paste it and press Enter. It isn't shown, and doesn't go into your shell history
+read -rs APP_URL && export APP_URL
 npx @sosie/cli
 ```
 
 ```
   ✓ app  db.internal:27017/app, read-only: 12 collections, 1 view
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   app:                       mongodb://127.0.0.1:7674/app?directConnection=true
 ```

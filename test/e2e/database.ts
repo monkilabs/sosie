@@ -67,6 +67,9 @@ export default async function setup(project: TestProject) {
     -- from pg_roles. Row security stays off, so the policy changes no read.
     ALTER ROLE ${reader} SET app.token = 'sk_live_9Qv7Xc2Lm8Rt';
     CREATE POLICY readers ON users TO ${reader} USING (true);
+    -- Extensions many databases have. Their operators have the names that psql's \\d compares the catalogs with.
+    CREATE EXTENSION citext;
+    CREATE EXTENSION hstore;
   `)
   await seed.end()
 

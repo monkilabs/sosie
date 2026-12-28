@@ -52,6 +52,12 @@ describe('reading through Sosie', () => {
     expect(rows[0].full_name).not.toBe(realRows[0].full_name)
   })
 
+  it('finds a row by a timestamp it showed, as a driver sends a Date', async () => {
+    const [first] = await query('SELECT id, created_at FROM users ORDER BY id LIMIT 1')
+    expect(await query('SELECT id FROM users WHERE created_at = $1', [first.created_at])).toEqual([{ id: first.id }])
+    expect(await query(`SELECT id FROM users WHERE created_at = '${first.created_at.toISOString()}'`)).toEqual([{ id: first.id }])
+  })
+
   it('keeps types and formats', async () => {
     const [first] = await query('SELECT * FROM users WHERE external_id IS NOT NULL ORDER BY id LIMIT 1')
     expect(first.phone).toMatch(/^\+420 \d{3} \d{3} \d{3}$/)

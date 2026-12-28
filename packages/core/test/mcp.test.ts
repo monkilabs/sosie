@@ -48,6 +48,14 @@ describe('sosie mcp', () => {
     ])
   })
 
+  it('says what each kind takes where two share a tool, and once where they agree', async () => {
+    const other = { ...echo, input: { text: { description: 'Another text.' }, extra: { description: 'More.', optional: true } } }
+    const { tools } = await (await connect(running, [{ kind: 'memory', tool: echo }, { kind: 'other', tool: other }])).listTools()
+    const properties = tools[1]!.inputSchema.properties as Record<string, { description: string }>
+    expect(properties.text!.description).toBe('Text. For other: Another text.')
+    expect(properties.extra!.description).toBe('More.')
+  })
+
   it('describes entities, fields, keys, references and what passes', async () => {
     const mcp = await connect(running)
     const all = JSON.parse(text(await mcp.callTool({ name: 'describe', arguments: {} })))

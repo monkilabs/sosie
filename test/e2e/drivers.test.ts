@@ -101,6 +101,7 @@ describe.skipIf(!hasPsql && !process.env.CI)('psql', () => {
     expect(result.stdout).toContain('email|character varying(120)')
     expect(result.stdout).toContain('full_name|text')
     expect((await psql('\\dt')).stdout).toContain('|users|table|')
+    expect((await psql('\\dt public.us*')).stdout).toContain('|users|table|')
   })
 
   it('shows refusals and the row cap', async () => {

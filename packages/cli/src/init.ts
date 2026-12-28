@@ -47,7 +47,7 @@ export async function init(file: string, terminal: Terminal, sources: Source[], 
   }
   const say = (line = '') => terminal.output.write(`${line}\n`)
   say()
-  say(existing === undefined ? '  No sosie.yml here yet: one, with the first database or API Sosie reads.' : '  sosie.yml names no sources yet: the first, a database or an API.')
+  say(existing === undefined ? "  No sosie.yml here yet. Let's write one: which database or API should Sosie read?" : '  sosie.yml names no sources yet: which database or API should Sosie read?')
   if (sample) say('  Just looking? Press Enter, and Sosie starts on a sample database instead.')
   say()
 
@@ -65,12 +65,14 @@ export async function init(file: string, terminal: Terminal, sources: Source[], 
       if (tries >= 2) throw new Error('Nothing written.')
     }
   }
-  say(ok(`A ${source.title}: ${labelOf(url!)}`))
+  // No check mark: nothing has connected to it yet.
+  say(`  That is a ${source.title}: ${labelOf(url!)}`)
 
   const suggested = suggestName(url!, source)
   let name = ''
   while (!name) {
     const answer = (await prompt(`  A name for it (${suggested}): `, terminal.input, terminal.output)) || suggested
+    if (/:\/\/|[@;]/.test(answer)) throw new Error('That was a connection string, and it is on your screen now: clear it. Nothing was written. Start again, and paste it at the first prompt.')
     if (isSourceName(answer)) name = answer
     else say(fail('A source is named in lowercase letters, digits, - and _, a letter first.'))
   }
@@ -85,8 +87,9 @@ export async function init(file: string, terminal: Terminal, sources: Source[], 
   const block = `sources:\n  ${name}:\n    upstream: \${${variable}}\n`
   // An empty sosie.yml is written as a new one is, with its header.
   writeFileSync(file, !existing?.trim() ? `${HEADER}${block}` : `${existing}${existing.endsWith('\n') ? '' : '\n'}\n${block}`)
-  say(ok(`Wrote sosie.yml: ${name}, its upstream read from \${${variable}}, never written there. Commit it.`))
-  say(`    Set ${variable} in your terminal, and Sosie starts without asking for it.`)
+  say(ok(`Wrote sosie.yml. It names ${variable}, never the string itself, so commit it.`))
+  // Not `export X='…'`: that line would stay in the shell's history, with the password in it.
+  say(process.platform === 'win32' ? `    Next time, paste it again, or set ${variable} in your terminal first.` : `    Next time, paste it again, or set it first:  read -rs ${variable} && export ${variable}`)
   return { name, variable, value }
 }
 
@@ -104,9 +107,13 @@ export function upstreamUrl(text: string): URL {
   // new URL() reads kim:secret@db, or localhost:5432/db, as a scheme and a path: the scheme said would quote the user
   // name or the host. Every upstream has // after its scheme.
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) throw none
+  const password = new Error('That is not a URL, probably because of a character in its password. There, write # as %23, / as %2F, ? as %3F, % as %25 and @ as %40.')
+  // A # ends the URL, so what follows it, the host too, would be lost without a word.
+  if (/^[^/]+:\/\/[^/@]*#[^@]*@/.test(text)) throw password
   try {
     return new URL(text)
   } catch {
+    if (/^[^/]+:\/\/[^@]*[/?%\s][^@]*@/.test(text)) throw password
     throw none
   }
 }

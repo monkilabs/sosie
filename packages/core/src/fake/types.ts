@@ -128,6 +128,32 @@ function decimal(real: string, random: Random): string {
   return exponent < 0 ? shape(real, random) : shape(real.slice(0, exponent), random) + real.slice(exponent)
 }
 
+/**
+ * The ways a source may have written a timestamp that a client writes in its own: as it is, and with a space for the T,
+ * no zeros at the end of its fraction, and each offset there is, as node-postgres sends a Date in the machine's zone
+ * and the database shows it in the session's.
+ */
+export function timestampSpellings(text: string): string[] {
+  const m = DATETIME.exec(text)
+  if (!m || m[10]) return [text]
+  const [, year, month, day, , hours, minutes, seconds, fraction = '', zone] = m
+  const digits = fraction.replace(/\.?0+$/, '')
+  const at = Date.UTC(+year!, +month! - 1, +day!, +hours!, +minutes!, +seconds!)
+  if (!zone) return [...new Set([text, ...[' ', 'T'].map((between) => `${year}-${month}-${day}${between}${hours}:${minutes}:${seconds}${digits}`)])]
+  const [sign, zoneHours = 0, zoneMinutes = 0] = zone === 'Z' ? [1] : [zone.startsWith('-') ? -1 : 1, +zone.slice(1, 3), +(/^.\d{2}:?(\d{2})/.exec(zone)?.[1] ?? 0)]
+  const utc = at - sign * (zoneHours * 60 + zoneMinutes) * 60_000
+  const out = new Set([text])
+  // Every offset in use, from -12:00 to +14:00, in minutes.
+  for (let offset = -12 * 60; offset <= 14 * 60; offset += 15) {
+    const local = new Date(utc + offset * 60_000)
+    const wall = `${formatDate(local.getTime(), year!.length)} ${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}:${pad(local.getUTCSeconds())}${digits}`
+    const [h, min] = [Math.floor(Math.abs(offset) / 60), Math.abs(offset) % 60]
+    out.add(`${wall}${offset < 0 ? '-' : '+'}${pad(h)}${min ? `:${pad(min)}` : ''}`)
+    if (offset === 0) for (const same of [wall, `${wall}Z`, `${wall.replace(' ', 'T')}Z`, `${wall.replace(' ', 'T')}.000Z`]) out.add(same)
+  }
+  return [...out]
+}
+
 /** Shifted by up to a year; the same shift for the same value. */
 function shiftTime(real: string, random: Random): string {
   if (/^-?infinity$/.test(real)) return real

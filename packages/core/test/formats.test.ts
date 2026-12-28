@@ -63,7 +63,7 @@ describe('domains', () => {
 
   it('anything else fakes in its own domain, with the format sosie.yml gives', () => {
     expect(plans.get('users.account')).toMatchObject({ domain: 'users.account', format: 'iban', unique: true })
-    expect(plans.get('orders.total')).toMatchObject({ domain: 'orders.total', unique: false })
+    expect(plans.get('orders.total')).toMatchObject({ domain: 'orders.total', unique: true })
     expect(plans.get('orders.country')!.type).toEqual({ kind: 'string', maxLength: 2 })
   })
 })

@@ -17,6 +17,7 @@ import {
   serveMcp,
   settingsProblems,
   sosieHome,
+  suggest,
   Store,
   storeDir,
   storeDirs,
@@ -49,21 +50,59 @@ const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', impor
 const USAGE = `Sosie: your AI agent sees a double of your data. Never the real thing.
 
 Usage:
-  sosie                 Start every source sosie.yml names. Without a sosie.yml, write one first, or try a sample.
-  sosie init            Write sosie.yml, with the first source.
-  sosie mcp             MCP server over stdio, for every running sosie.
-  sosie scan <path>...  Search files and folders for real values; exit 1 if one is found.
+  sosie                 Start Sosie. The first time, it asks what to read, or shows you a sample.
+  sosie init            Write sosie.yml, and do not start.
+  sosie mcp             The MCP server an assistant runs. It needs a Sosie that is running.
+  sosie scan <path>...  Search files and folders for real values that Sosie faked.
 
-sosie.yml, in the folder Sosie starts in, is all there is to set:
+  sosie help <command>  What a command does, and what it exits with.
+
+Its settings are in one file, sosie.yml, in the folder you start Sosie in:
+https://monkilabs.github.io/sosie/docs/configuration/
+`
+
+const HELP: Record<string, string> = {
+  start: `sosie
+
+Starts every source that sosie.yml names, each at an address of its own, and runs until Ctrl+C.
+
+Without a sosie.yml, it asks for your first database or API at a hidden prompt and writes the file.
+Press Enter there instead, and it starts on a sample shop.
 
   sources:
     shop:
       upstream: \${SHOP_URL}
 
-Each upstream is read from the variable it names, set in your terminal, or asked
-for at a hidden prompt: never an argument, never written in sosie.yml.
-https://monkilabs.github.io/sosie/docs/configuration/
-`
+A connection string is never an argument and never in sosie.yml. Sosie reads it from the variable
+the file names, or asks for it at a hidden prompt.
+`,
+  init: `sosie init
+
+Asks for your first database or API at a hidden prompt, and writes sosie.yml. It starts nothing.
+To add another one, write it under sources: in sosie.yml.
+`,
+  mcp: `sosie mcp
+
+The MCP server, over stdio, for every Sosie that is running on this machine. Your assistant starts
+it, not you. Start Sosie first, in your own terminal.
+
+  { "mcpServers": { "sosie": { "command": "npx", "args": ["@sosie/cli", "mcp"] } } }
+`,
+  scan: `sosie scan <path>...
+
+Searches files and folders for real values that Sosie has faked on this machine, and prints the
+file, the line and the field. It never prints the value.
+
+  sosie scan ~/.claude/projects
+
+It cannot find a value that Sosie has not faked, a text of more than four words, or a value too
+common to tell apart: under four characters, or a number under six digits.
+
+Exits with 0 when it finds nothing, 1 when it finds a real value, 2 when it could not scan.
+`,
+}
+/** Other words for a command that people try. */
+const ALIASES: Record<string, string> = { serve: 'start', run: 'start', up: 'start' }
 
 /** What earlier versions read, and what in sosie.yml says it now. */
 const GONE_VARIABLES: Record<string, string> = {
@@ -73,11 +112,11 @@ const GONE_VARIABLES: Record<string, string> = {
   SOSIE_GRAPHQL_SCHEMA: "a source's schema, with kind: graphql",
 }
 const GONE_FLAGS: Record<string, string> = {
-  port: 'port, under a source',
-  host: 'host',
-  rules: 'pass and format, in sosie.yml itself',
-  'max-rows': 'max-rows',
-  timeout: 'timeout',
+  port: 'set port under a source',
+  host: 'set host',
+  rules: 'write pass and format',
+  'max-rows': 'set max-rows',
+  timeout: 'set timeout',
 }
 
 class Exit extends Error {
@@ -90,10 +129,14 @@ class Exit extends Error {
 }
 
 async function main(argv: string[]): Promise<void> {
-  // A flag of an earlier version is said to be in sosie.yml now, not refused as unknown.
   for (const arg of argv) {
+    // Never repeated: it holds a password, and what is on the screen may be read or recorded.
+    if (holdsCredentials(arg)) {
+      throw new Exit(2, fail('A connection string is never an argument: it is in your shell history now, where an agent can read it.\n    Take it out of there, then run sosie and paste it at the hidden prompt.'))
+    }
+    // A flag of an earlier version, and the first many try: said where it is, not refused as unknown.
     const flag = /^--([a-z-]+)(=|$)/.exec(arg)?.[1]
-    if (flag && GONE_FLAGS[flag]) throw new Exit(2, fail(`--${flag} is in sosie.yml now: ${GONE_FLAGS[flag]}.`))
+    if (flag && GONE_FLAGS[flag]) throw new Exit(2, fail(`There is no --${flag}: ${GONE_FLAGS[flag]} in sosie.yml.`))
   }
   let parsed
   try {
@@ -103,17 +146,38 @@ async function main(argv: string[]): Promise<void> {
       options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } },
     })
   } catch (error) {
-    throw new Exit(2, `${(error as Error).message}\n\n${USAGE}`)
+    const option = argv.find((arg) => /^-./.test(arg) && !['--help', '-h', '--version', '-v', '--'].includes(arg))
+    if (!option) throw new Exit(2, fail((error as Error).message))
+    const meant = suggest(option.replace(/=.*/s, ''), ['--help', '--version'])
+    throw new Exit(2, fail(`There is no option ${option.replace(/=.*/s, '')}.${meant ? ` Did you mean ${meant}?` : ''} See sosie --help.`))
   }
   const { values, positionals } = parsed
-  if (values.help) return void process.stdout.write(USAGE)
-  if (values.version) return void process.stdout.write(`${VERSION}\n`)
-  const [command, ...rest] = positionals
+  if (values.version || positionals[0] === 'version') return void process.stdout.write(`${VERSION}\n`)
+  const [first, ...rest] = positionals
+  const asked = first === 'help' ? rest[0] : first
+  const command = asked === undefined ? undefined : (ALIASES[asked] ?? asked)
+  if (command !== undefined && !HELP[command]) {
+    const meant = suggest(command, Object.keys(HELP))
+    // Quoted only when it looks like a word: anything else may hold a secret.
+    const said = /^[\w-]{1,40}$/.test(command) ? `There is no command ${command}.` : 'That is no command.'
+    throw new Exit(2, fail(`${said}${meant ? ` Did you mean sosie${meant === 'start' ? '' : ` ${meant}`}?` : ''} See sosie --help.`))
+  }
+  if (values.help || first === 'help') return void process.stdout.write(command ? HELP[command]! : USAGE)
   if (command === 'mcp') return mcp()
   if (command === 'scan') return scanCommand(rest)
   if (command === 'init') return void (await initCommand())
-  if (command !== undefined) throw new Exit(2, `Unknown command: ${command}\n\n${USAGE}`)
   return start()
+}
+
+/** A connection string, whole or in SQL Server's words, or a URL with a password in it. */
+function holdsCredentials(given: string): boolean {
+  const arg = given.replace(/^--?[a-z-]+=/i, '')
+  return (
+    /^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i.test(arg) ||
+    /^(jdbc:)?(postgres(ql)?|mysql|mongodb(\+srv)?|sqlserver|mssql):/i.test(arg) ||
+    /^[^\s/:@]+:[^\s@]+@[^\s@]/.test(arg) ||
+    /(^|[;\s])(password|pwd)\s*=/i.test(arg)
+  )
 }
 
 /* sosie init */
@@ -218,6 +282,8 @@ async function start(): Promise<void> {
   const plans = planSources(config, values)
   // The sample has no file, and sends nothing.
   if (!sample) await askToSend(file, plans)
+  // Read before this one is among them: an agent that asks over MCP for a name two Sosies have gets neither.
+  const twice = alreadyRunning(home).filter((r) => plans.some((p) => p.config.name === r.name))
 
   const connections: Connection[] = []
   const closeAll = async () => {
@@ -231,7 +297,8 @@ async function start(): Promise<void> {
       connections.push(await plan.source.connect(plan.upstream, { ...optionsOf(plan), ...renewal(i) }))
     } catch (error) {
       await closeAll()
-      throw new Exit(1, fail(`${plan.config.name}: ${(error as Error).message}`))
+      const again = plan.config.upstream in typed ? `\n    Nothing is lost: sosie.yml names only ${plan.config.upstream}. Run sosie again, and paste the right string.` : ''
+      throw new Exit(1, `${fail(`${plan.config.name}: ${(error as Error).message}`)}${again}`)
     }
   }
 
@@ -250,7 +317,7 @@ async function start(): Promise<void> {
       if (error.applied) held.push(error.applied)
     }
   })
-  problems.push(...unheldRules(config.rules, held, FILE))
+  problems.push(...unheldRules(config.rules, held, FILE, connections.flatMap((c) => c.schema.entities.flatMap((e) => [`${e.id}.*`, ...e.fields.map((f) => f.id)]))))
   if (problems.length) {
     await closeAll()
     throw new Exit(1, problems.map(fail).join('\n'))
@@ -314,7 +381,7 @@ async function start(): Promise<void> {
 
   const width = Math.max(...plans.map((p) => p.config.name.length))
   // Fields each source has: a rule kept for fields a source may meet later passes none yet.
-  const passing = rules.reduce((n, r, i) => n + schemas[i]!.entities.reduce((m, e) => m + e.fields.filter((f) => r.pass.has(f.id)).length, 0), 0)
+  const passing = [...new Set(rules.flatMap((_, i) => schemas[i]!.entities.flatMap((e) => e.fields.filter((f) => fakers[i]!.passes(f)).map((f) => f.id))))]
   const hosts = [...new Set(plans.map((p) => p.config.host))].filter((host) => !loopback(host))
   // A source holding a rule whose field it does not know yet, its own or one of the top's no source knows, says why
   // such a rule may never apply.
@@ -323,12 +390,14 @@ async function start(): Promise<void> {
   const lines = [
     '',
     ...plans.map((plan, i) => ok(`${plan.config.name.padEnd(width)}  ${connections[i]!.label}, read-only: ${connections[i]!.summary}`)),
-    ok(passing ? `Every value is faked; ${passing} ${passing === 1 ? 'field passes' : 'fields pass'} (${sample ? 'orders.status' : FILE})` : 'Every value is faked'),
+    ok(`Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is`),
+    ...(passing.length ? [ok(`${passing.length === 1 ? 'One field passes' : `${passing.length} fields pass`} unchanged: ${passing.slice(0, 8).join(', ')}${passing.length > 8 ? `, and ${passing.length - 8} more` : ''}`)] : []),
     ...plans.flatMap((plan, i) => connections[i]!.warnings.map((w) => warn(`${plan.config.name}: ${w}`))),
     ...rules.flatMap((r) => r.warnings).map(warn),
     ...unmetRules(rules, FILE).map(warn),
     ...whyUnmet.map(warn),
     ...notes.map(warn),
+    ...twice.map((r) => warn(`Another Sosie serves a source named ${r.name}, at ${r.address}. sosie mcp cannot tell the two apart: stop one${sample ? '' : ', or rename this one in sosie.yml'}.`)),
     ...hosts.map((host) => warn(`Listening on ${host}, with no password: anyone who can reach it can query the fakes and filter on the real values.`)),
     '',
     ...(sample ? await firstLook(sample.rows, plans[0]!, readRunning(home).find((r) => r.address === addresses[0])!) : []),
@@ -343,6 +412,15 @@ async function start(): Promise<void> {
   ]
   process.stdout.write(lines.join('\n') + '\n')
   await stopped
+}
+
+/** The sources other Sosies serve on this machine. */
+function alreadyRunning(home: string): Running[] {
+  try {
+    return readRunning(home)
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -374,7 +452,7 @@ async function readVariables(config: Config, typed: Record<string, string>): Pro
   }
   for (const name of missing) {
     try {
-      values[name] = await hiddenPrompt(`  ${name} (hidden): `, process.stdin, process.stdout)
+      values[name] = await hiddenPrompt(`  ${name} is not set in this terminal. Its value (hidden): `, process.stdin, process.stdout)
     } catch (error) {
       throw new Exit(2, fail((error as Error).message))
     }
@@ -520,20 +598,37 @@ async function mcp(): Promise<void> {
 
 /* sosie scan */
 
+/** Where a value came from, in words: 'email fields', 'computed values', or the field, 'users.api_key'. */
+const placeOf = (domain: string) => domain.replace(/^format:(.*)$/, '$1 fields').replace(/^computed:.*$/, 'computed values')
+
 async function scanCommand(paths: string[]): Promise<void> {
-  if (!paths.length) throw new Exit(2, `Name the files or folders to scan.\n\n${USAGE}`)
+  if (!paths.length) throw new Exit(2, fail('Which files or folders? For example: sosie scan ~/.claude/projects'))
   for (const path of paths) if (!existsSync(path)) throw new Exit(2, fail(`No such file or folder: ${path}`))
-  const dirs = storeDirs(sosieHome())
-  if (!dirs.length) throw new Exit(2, fail('Nothing to compare with: Sosie has not faked any values on this machine yet.'))
+  const home = sosieHome()
+  const dirs = storeDirs(home)
+  if (!dirs.length) {
+    const why = storeDirs(sampleHome(home)).length ? 'Sosie has only run on the sample here, and its people are made up' : 'Sosie has not faked any value on this machine'
+    throw new Exit(2, fail(`Nothing to look for yet: ${why}. Start it on your own database or API, query it, and scan again.`))
+  }
   const stores = dirs.map((dir) => Store.open(dir, { create: false }))
+  // A folder of transcripts takes minutes: a terminal sees how far it is, and a script nothing of it.
+  let shown = 0
+  const progress = (files: number) => {
+    if (!process.stderr.isTTY || Date.now() - shown < 200) return
+    shown = Date.now()
+    process.stderr.write(`\r  Scanning file ${files} …`)
+  }
   const result = await scan(
     paths.map((p) => resolve(p)),
     stores.map((s) => s.scanIndex()),
+    ({ files }) => progress(files),
   )
+  if (shown) process.stderr.write('\r\u001b[K')
   for (const store of stores) store.close()
 
+  if (!result.files) throw new Exit(2, fail('Nothing was scanned: there is no text file there.'))
   const files = `${result.files} ${result.files === 1 ? 'file' : 'files'}`
-  for (const f of result.findings) process.stdout.write(`${found(`${f.file}:${f.line}`)}  a real value from ${f.domain}\n`)
+  for (const f of result.findings) process.stdout.write(`${found(`${f.file}:${f.line}`)}  a real value from ${placeOf(f.domain)}\n`)
   if (result.findings.length) {
     const n = result.findings.length
     process.stdout.write(`  ${n} real ${n === 1 ? 'value' : 'values'} found in ${files}.\n`)

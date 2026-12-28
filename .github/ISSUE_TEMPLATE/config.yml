@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A real value got through
+    url: https://github.com/monkilabs/sosie/security/advisories/new
+    about: Report it in private, please, and show it on made-up data
+  - name: Documentation
+    url: https://monkilabs.github.io/sosie/docs/
+    about: Getting started, sosie.yml, and a page for each database and API

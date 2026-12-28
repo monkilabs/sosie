@@ -26,7 +26,7 @@ npx @sosie/cli
 
 ```
   ✓ api  api.internal/v1, read-only: OpenAPI 3.1, 24 schemas, 41 GET paths
-  ✓ Every value is faked
+  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is
 
   api:                       http://localhost:7674/v1
 ```
