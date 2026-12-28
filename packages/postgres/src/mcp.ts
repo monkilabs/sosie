@@ -9,7 +9,7 @@ export const queryTool: McpTool = {
   name: 'query',
   description:
     'Run read-only SQL on the database through Sosie. Up to 200 rows of each statement come back as JSON. ' +
-    'Every value is a consistent fake: the same real value is always the same fake, so joins work, ' +
+    'Every value is a consistent fake: in a field and the foreign keys to it, the same real value is always the same fake, so joins work, ' +
     'and a value you saw finds its row again in a WHERE clause.',
   input: { sql: { description: 'SQL, such as SELECT * FROM users LIMIT 10. Several statements return several results.' } },
   async run(input, running) {

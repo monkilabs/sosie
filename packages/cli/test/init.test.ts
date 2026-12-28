@@ -97,6 +97,22 @@ describe('sosie init', () => {
     expect(shown).not.toMatch(/kim|s3cret|localhost/)
   })
 
+  it('says which characters of a password a URL cannot hold, and quotes no part of it', async () => {
+    const { written, shown } = await answer(['postgres://kim:s3#cret@db/shop', 'postgres://kim:12#cret@db/shop', 'postgres://kim:s3%23cret@db/shop', '', ''])
+    expect(written).toMatchObject({ name: 'shop' })
+    expect(shown.split('There, write # as %23, / as %2F')).toHaveLength(3)
+    expect(shown).not.toMatch(/kim|cret/)
+    expect(() => upstreamUrl('postgres://kim:s/3cret@db/shop')).toThrow('write # as %23')
+    expect(upstreamUrl('https://api.example.com/v1#a').host).toBe('api.example.com')
+  })
+
+  it('stops when a string is pasted where a name is asked for, as it is on the screen', async () => {
+    const { written, text } = await answer(['postgres://kim@db/shop', 'postgres://kim:s3cret@db/shop'])
+    expect((written as Error).message).toContain('it is on your screen now: clear it. Nothing was written.')
+    expect((written as Error).message).not.toContain('s3cret')
+    expect(text).toBeUndefined()
+  })
+
   it('writes an empty sosie.yml as a new one, with its header', async () => {
     for (const existing of ['', '\n  \n']) {
       const { text } = await answer(['postgres://db/app', '', ''], existing)

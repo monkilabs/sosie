@@ -175,15 +175,19 @@ export function unmetRules(sources: SourceRules[], file = 'sosie.yml'): string[]
 }
 
 /** The top's rules no source held: a typo, or a source missing from sosie.yml. Every one of them, at once. */
-export function unheldRules(shared: RuleSet, held: Iterable<Set<string>>, file = 'sosie.yml'): string[] {
+export function unheldRules(shared: RuleSet, held: Iterable<Set<string>>, file = 'sosie.yml', known: string[] = []): string[] {
+  const meant = (id: string) => {
+    const hint = suggest(id, known)
+    return hint ? ` Did you mean ${hint}?` : ''
+  }
   const all = new Set<string>()
   for (const set of held) for (const id of set) all.add(id)
   const problems: string[] = []
   for (const pattern of Array.isArray(shared.pass) ? (shared.pass as unknown[]) : []) {
-    if (typeof pattern === 'string' && !all.has(pattern)) problems.push(`${file}: ${pattern} names no table of any source.`)
+    if (typeof pattern === 'string' && !all.has(pattern)) problems.push(`${file}: ${pattern} names no table of any source.${meant(pattern)}`)
   }
   if (shared.format && typeof shared.format === 'object' && !Array.isArray(shared.format)) {
-    for (const id of Object.keys(shared.format)) if (!all.has(`format:${id}`)) problems.push(`${file}: ${id} is not a field of any source.`)
+    for (const id of Object.keys(shared.format)) if (!all.has(`format:${id}`)) problems.push(`${file}: ${id} is not a field of any source.${meant(id)}`)
   }
   return problems
 }

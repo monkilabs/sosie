@@ -7,7 +7,15 @@ Easier to start with. Somebody who had never seen Sosie tried it, and this relea
 
 - `sosie scan` finds a phone number by its digits, however it is grouped. Before, it missed one written in five groups
   or more, such as `+46 70 555 01 42`. The numbers an earlier version stored are found once Sosie reads them again.
+- `sosie scan` finds a card number, an IBAN, a MAC address and a UUID however they are grouped, `85,250.50` for 85250.50,
+  and a long URL.
 - `sosie scan` finds a value as it stands in a sentence or a URL: `Kim Novak's`, `@knovak`, `kim%40novak.example`.
+- `sosie scan` looks for a field's values again once it no longer passes. Before, a field that had passed for one session
+  was never looked for again.
+- `sosie scan` on a folder without a text file says that nothing was scanned, and exits with 2.
+- `psql`'s `\d` works on a database with `citext` or `hstore`. Before, its answer came back faked.
+- The MCP tool `query` no longer asks an assistant for T-SQL on Postgres and MySQL.
+- A password with `#` in a connection string gets the reason, and how to write it.
 - Sosie says at its start that booleans and enum labels are only shuffled, so some come back as they are, and names the
   fields that pass unchanged.
 - `sosie scan` names a person's kind of field as `email fields`, no longer as `format:email`. After only the sample has
@@ -19,8 +27,10 @@ Easier to start with. Somebody who had never seen Sosie tried it, and this relea
 - Starting Sosie twice says that another one serves a source of the same name, which `sosie mcp` could not tell apart.
 - The questions at the first start say what they ask for, and a database that nothing has connected to yet has no `✓`.
 - One wrong field or format in `sosie.yml` is one error, no longer two.
-- The docs say that JSON which a query builds is faked by itself, what `sosie scan` can't find, that an agent can guess a value through filters wherever Sosie runs, and how
-  to set a variable without leaving it in the shell's history.
+- The docs say that a column holding another table's id shows other fakes than that table unless a foreign key is
+  declared, that JSON which a query builds is faked by itself, what `sosie scan` can't find, what of a database's
+  structure is shown, that an agent can guess a value through filters wherever Sosie runs, and how to set a variable
+  without leaving it in the shell's history.
 
 ## 0.7.1, 24 December 2026
 

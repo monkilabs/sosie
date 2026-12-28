@@ -93,6 +93,44 @@ describe('sosie scan', () => {
     now.close()
   })
 
+  it('finds a card, an IBAN, a code and a long URL, however they are written', async () => {
+    const codes = Store.open(join(mkdtempSync(join(tmpdir(), 'sosie-codes-')), 'store'))
+    const real: [string, string, string[]][] = [
+      ['users.card', '4242 4242 4242 4242', ['4242424242424242', '4242-4242-4242-4242', 'card 4242 4242 4242 4242 was']],
+      ['users.card2', '5555555555554444', ['5555 5555 5555 4444', '5555555555554444']],
+      ['format:iban', 'DE44 5001 0517 5407 3249 31', ['DE44500105175407324931', 'de44 5001 0517 5407 3249 31.']],
+      ['devices.mac', 'aa:bb:cc:dd:ee:ff', ['AA-BB-CC-DD-EE-FF', 'aabbccddeeff', 'from aa:bb:cc:dd:ee:ff on']],
+      ['users.uuid', '3f2b8c1e-9d4a-4c7b-8e21-5a6f7b8c9d0e', ['3f2b8c1e9d4a4c7b8e215a6f7b8c9d0e', '3F2B8C1E-9D4A-4C7B-8E21-5A6F7B8C9D0E']],
+      ['users.site', 'https://shop.internal/people/kim/orders/2026/invoice', ['see https://shop.internal/people/kim/orders/2026/invoice.', '"https://shop.internal/people/kim/orders/2026/invoice"']],
+      ['format:phone', '+420 777 123 456', ['00420 777 123 456', '+420777123456']],
+      ['people.salary', '85250.50', ['earns 85,250.50 a year', '"85,250.50"']],
+    ]
+    for (const [domain, value] of real) codes.fake(domain, value, unique, () => `fake of ${domain}`)
+    for (const [domain, value, texts] of real) {
+      for (const text of [value, ...texts]) {
+        const file = join(mkdtempSync(join(tmpdir(), 'sosie-code-')), 'log.txt')
+        writeFileSync(file, `${text}\n`)
+        expect((await scan([file], [codes.scanIndex()])).findings.map((f) => f.domain), text).toEqual([domain])
+      }
+    }
+    const file = join(mkdtempSync(join(tmpdir(), 'sosie-code-')), 'log.txt')
+    writeFileSync(file, '2026-12-28 10:22:33 took 4242 ms, 4242 rows, 12 of 4242\nhttps://shop.internal/people/kim\n3f2b8c1e 9d4a\n')
+    expect((await scan([file], [codes.scanIndex()])).findings).toEqual([])
+  })
+
+  it('looks for a field again once it no longer passes', () => {
+    const again = Store.open(join(mkdtempSync(join(tmpdir(), 'sosie-again-')), 'store'))
+    again.fake('people.salary', '85250.50', unique, () => '11111.11')
+    again.unscan('people.salary')
+    expect(again.scanIndex().size).toBe(0)
+    const dir = again.dir
+    again.close()
+    const next = Store.open(dir)
+    expect(next.fake('people.salary', '85250.50', unique, () => 'another')).toBe('11111.11')
+    expect(next.scanIndex().size).toBe(1)
+    next.close()
+  })
+
   it('finds a value in a sentence and in a URL', async () => {
     const said = Store.open(join(mkdtempSync(join(tmpdir(), 'sosie-said-')), 'store'))
     said.fake('format:email', 'desmond@achterberg.example', unique, () => 'kim@example.net')

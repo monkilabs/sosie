@@ -149,8 +149,9 @@ export class Store {
     const mac = this.#mac(real)
     const stored = this.#get.get(domain, mac) as { fake: string; mac_ci: Uint8Array; scannable: number } | undefined
     const fake = stored?.fake ?? this.#allocate(domain, real, mac, allocation, draw)
-    // An earlier version compared phone numbers as they were written, and not at all in five groups or more.
-    if (stored && allocation.scannable && normalize(real, domain).startsWith('#')) {
+    // Looked for again: a field that passed for a while shows fakes again, and an earlier version compared a phone
+    // number as it was written, and not at all in five groups or more.
+    if (stored && allocation.scannable && distinctive(real)) {
       const form = this.#macCi(real, domain)
       if (!stored.scannable || !form.equals(stored.mac_ci)) this.#rescan.run(form, domain, mac)
     }

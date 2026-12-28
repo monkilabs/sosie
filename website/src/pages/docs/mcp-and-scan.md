@@ -127,7 +127,9 @@ A clean scan means that none of the values it looks for is there. It is no proof
 - **A value Sosie never faked,** such as one that came from a file, a log or another database.
 - **A longer text:** an address or a comment of more than four words.
 - **A phone number without its country code,** when the database holds it with one.
-- **A part of a value,** or one that was changed: a surname alone, an email written as "kim at example".
+- **A part of a value,** or one that was changed: a surname alone, an email written as "kim at example", a name as a
+  handle, `kim.novak`.
+- **A file that is no UTF-8 text:** an archive, a PDF, a text in UTF-16. It skips them, `node_modules`, `.git`, and links.
 - **What is too common to tell apart:** fewer than four characters, numbers under six digits, dates, `true` and `false`.
 
 ### As a check

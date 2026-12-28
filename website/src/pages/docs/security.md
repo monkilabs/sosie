@@ -31,15 +31,20 @@ only `GET`, `HEAD` and GraphQL queries reach an API.
 - **Shape.** Row counts, which values are null, and the rough size of values are visible. Order follows the real values.
 - **Booleans and enum labels.** They are shuffled among themselves, by one shuffle for each field, and a shuffle can leave
   one, or a short enum, as it is. If a role or a flag is a secret, don't rely on Sosie to hide it.
-- **The country code of a phone number,** which its fake keeps.
+- **The country code of a phone number or an IBAN,** which its fake keeps.
 - **Who can reach the endpoint.** It has no password. On `127.0.0.1`, only this machine can, and web pages cannot: an
   HTTP endpoint answers only requests addressed to `localhost`, and none from a page of another site. On another
   `host`, anyone who reaches that address can query the fakes and filter on the real values, and those two checks
   are off: a web page open in any browser on that network can send requests through Sosie, with its credentials.
-- **The API's and the database's structure.** Paths, the OpenAPI document or GraphQL schema with their descriptions,
+- **The API's and the database's structure.** Paths, the GraphQL schema with its descriptions,
   status codes, table and column names, the definitions of views and functions, and the server's version are visible:
-  they are the system, not values from it. A literal written into a view or a function is visible with it, and so are
-  a column's comment and its `CHECK` constraint: a name or a number written there is shown.
+  they are the system, not values from it. The OpenAPI document itself is no such text: read through Sosie, its values
+  are faked as any answer's.
+- **What someone wrote into the structure.** A name or a number in it is shown as it is: a literal in a view or a
+  function, a column's default, a `CHECK` constraint, the bounds of a partition, the condition of a partial index or of a
+  row security policy, a trigger's arguments, a comment on a table or a column, and the names of roles and databases.
+- **JSON keys that look like words.** A key such as `status` is taken for a field's name and shown, so an object keyed
+  by a user name shows it: `jdoe` in `{"jdoe": 3}`. Any other key, an email for one, is faked.
 - **What the team lets pass.** A field listed under `pass` shows its own values.
 - **An edited `sosie.yml`.** It is committed, and an agent can edit it: a field it adds under `pass` shows real values
   once you start Sosie again. Sosie never lets the file hold a credential, nor send one to a host the file writes out:

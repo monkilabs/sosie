@@ -13,7 +13,7 @@
 
 ![One query's rows twice: as the database holds them, and as the agent sees them through Sosie. Kim Lindqvist is Isaac Homenick V in both orders.](assets/sosie-double.png)
 
-Sosie is a proxy that runs on your machine. You give your agent Sosie's address instead of your database's or API's, and every value it reads comes back as a realistic fake. The same real value is always the same fake, so joins still work, and code written against the fakes runs on the real data.
+Sosie is a proxy that runs on your machine. You give your agent Sosie's address instead of your database's or API's, and every value it reads comes back as a realistic fake. In a column and the foreign keys to it, the same real value is always the same fake, so joins still work, and code written against the fakes runs on the real data.
 
 It works with **PostgreSQL, MySQL, MongoDB, SQL Server, REST and GraphQL**. It only reads, and it sends nothing to anyone, us included.
 
@@ -109,8 +109,9 @@ A second database or an API goes under `sources` too. A person is the same fake 
 - **An agent on the same machine that goes looking.** It can read what you can, your credentials included. [Run Sosie on another host](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it) against that.
 - **What never went through Sosie,** such as a log file with real names in it.
 - **Booleans and enum labels,** such as a role. They are only shuffled among themselves, so some come back as they are.
+- **What someone wrote into the structure,** such as a name in a column's comment. Table and column names stay as they are.
 
-[Security](https://monkilabs.github.io/sosie/docs/security/) has the whole list, and says what Sosie keeps on your machine.
+[Security](https://monkilabs.github.io/sosie/docs/security/) has more, and says what Sosie keeps on your machine.
 
 ## More
 

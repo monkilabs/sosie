@@ -146,8 +146,8 @@ Copilot, Cursor and Codex add the same marketplace. Any other MCP client takes t
 
 ## 3. Query by what you saw
 
-Every value is a fake of the real one, of the same type and format. The same real value is always the same fake, so a
-value the agent saw finds its row again:
+Every value is a fake of the real one, of the same type and format. In a field, the same real value is always the same
+fake, so a value the agent saw finds its row again:
 
 ```sql
 SELECT * FROM users WHERE email = 'van29@example.com';
@@ -155,6 +155,10 @@ SELECT * FROM users WHERE email = 'van29@example.com';
 
 Sosie turns `van29@example.com` back into the real email before the query runs, and fakes the row that comes back. The
 same goes for ids in API paths (`/users/87`) and GraphQL arguments (`user(id: "87")`).
+
+A foreign key shows the same fakes as the key it points to. A column that holds another table's id with no foreign key
+declared shows other fakes: a `JOIN` on it still finds the right rows, as the database compares the real ids, but an id
+copied from it finds nothing in the other table.
 
 ## 4. Let through what must be real
 

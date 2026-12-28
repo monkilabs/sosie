@@ -297,7 +297,8 @@ async function start(): Promise<void> {
       connections.push(await plan.source.connect(plan.upstream, { ...optionsOf(plan), ...renewal(i) }))
     } catch (error) {
       await closeAll()
-      throw new Exit(1, fail(`${plan.config.name}: ${(error as Error).message}`))
+      const again = plan.config.upstream in typed ? `\n    Nothing is lost: sosie.yml names only ${plan.config.upstream}. Run sosie again, and paste the right string.` : ''
+      throw new Exit(1, `${fail(`${plan.config.name}: ${(error as Error).message}`)}${again}`)
     }
   }
 
@@ -316,7 +317,7 @@ async function start(): Promise<void> {
       if (error.applied) held.push(error.applied)
     }
   })
-  problems.push(...unheldRules(config.rules, held, FILE))
+  problems.push(...unheldRules(config.rules, held, FILE, connections.flatMap((c) => c.schema.entities.flatMap((e) => [`${e.id}.*`, ...e.fields.map((f) => f.id)]))))
   if (problems.length) {
     await closeAll()
     throw new Exit(1, problems.map(fail).join('\n'))
@@ -380,7 +381,7 @@ async function start(): Promise<void> {
 
   const width = Math.max(...plans.map((p) => p.config.name.length))
   // Fields each source has: a rule kept for fields a source may meet later passes none yet.
-  const passing = [...new Set(rules.flatMap((r, i) => schemas[i]!.entities.flatMap((e) => e.fields.filter((f) => r.pass.has(f.id)).map((f) => f.id))))]
+  const passing = [...new Set(rules.flatMap((_, i) => schemas[i]!.entities.flatMap((e) => e.fields.filter((f) => fakers[i]!.passes(f)).map((f) => f.id))))]
   const hosts = [...new Set(plans.map((p) => p.config.host))].filter((host) => !loopback(host))
   // A source holding a rule whose field it does not know yet, its own or one of the top's no source knows, says why
   // such a rule may never apply.
@@ -616,6 +617,7 @@ async function scanCommand(paths: string[]): Promise<void> {
   )
   for (const store of stores) store.close()
 
+  if (!result.files) throw new Exit(2, fail('Nothing was scanned: there is no text file there.'))
   const files = `${result.files} ${result.files === 1 ? 'file' : 'files'}`
   for (const f of result.findings) process.stdout.write(`${found(`${f.file}:${f.line}`)}  a real value from ${placeOf(f.domain)}\n`)
   if (result.findings.length) {

@@ -917,6 +917,9 @@ describe('sosie, when something is wrong', () => {
     expect(nothing.status).toBe(2)
     expect(nothing.stderr).toContain('Nothing to look for yet: Sosie has not faked any value on this machine.')
     expect(run(['scan', '/no/such/path'], { SOSIE_HOME: home }).stderr).toContain('No such file or folder: /no/such/path')
+    const empty = run(['scan', mkdtempSync(join(tmpdir(), 'sosie-none-'))], { SOSIE_HOME: home })
+    expect(empty.stderr).toContain('Nothing was scanned: there is no text file there.')
+    expect(empty.status).toBe(2)
   })
 })
 

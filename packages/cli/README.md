@@ -8,7 +8,8 @@
 **Your AI agent sees a double of your data. Never the real thing.**
 
 Sosie is a proxy that runs on your machine. You give your agent Sosie's address instead of your database's or API's, and
-every value it reads comes back as a realistic fake. The same real value is always the same fake, so joins still work,
+every value it reads comes back as a realistic fake. In a column and the foreign keys to it, the same real value is
+always the same fake, so joins still work,
 and code written against the fakes runs unchanged on the real data. It works with PostgreSQL, MySQL, MongoDB, SQL
 Server, REST and GraphQL, and only reads.
 

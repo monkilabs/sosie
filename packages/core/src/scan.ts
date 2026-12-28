@@ -2,7 +2,7 @@ import { createReadStream, openSync, readSync, closeSync, readdirSync, statSync 
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ScanIndex } from './store.js'
-import { MAX_GROUPS, MAX_WORDS, phoneForm, spellings, tokens } from './text.js'
+import { groupedForm, MAX_GROUPS, MAX_WORDS, spellings, tokens, URLS, urlForm } from './text.js'
 
 export interface Finding {
   file: string
@@ -22,9 +22,10 @@ const SKIP = new Set(['.git', 'node_modules'])
 /**
  * Search files and folders for real values that passed through Sosie. Each
  * line is split into words, and every run of one to four words is compared,
- * by keyed hash, with the real values in the stores, and every run of numbers
- * by its digits, as a phone number may be grouped in any way. A run that is
- * also a fake is not counted: it is what the agent was shown.
+ * by keyed hash, with the real values in the stores, and every run that may be
+ * a phone, a card or an IBAN by its digits and letters, as those are grouped in
+ * any way. A run that is also a fake is not counted: it is what the agent was
+ * shown.
  */
 export async function scan(paths: string[], indexes: ScanIndex[]): Promise<ScanResult> {
   const result: ScanResult = { findings: [], files: 0 }
@@ -72,16 +73,29 @@ function decoded(text: string): string {
 
 /** The domain of the first real value in a line of text. */
 export function findIn(text: string, indexes: ScanIndex[]): string | undefined {
-  const words = tokens(decoded(unescape(text)))
+  const plain = unescape(text)
+  const line = decoded(plain)
+  for (const [url] of plain.matchAll(URLS)) {
+    const form = urlForm(url)
+    for (const index of form ? indexes : []) {
+      const domain = index.find(form!)
+      if (domain) return domain
+    }
+  }
+  // 85,250.50 in a report is 85250.50 in the database.
+  const words = tokens(line.replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, (number) => number.replaceAll(',', '')))
   for (let i = 0; i < words.length; i++) {
     let run = ''
     for (let n = 0; n < MAX_GROUPS && i + n < words.length; n++) {
       run = n === 0 ? words[i]! : `${run} ${words[i + n]}`
       if (run.length < 4) continue
-      const phone = phoneForm(run)
-      if (n >= MAX_WORDS && !/^[\d\s().\/+-]+$/.test(run)) break
+      const code = groupedForm(run)
+      // A phone's 00 is its +.
+      const codes = code ? [code, ...(code.startsWith('#00') ? [`#${code.slice(3)}`] : [])] : []
+      // Longer than a value may be, unless it is a number or a code in groups: aa:bb:cc:dd:ee:ff has no digit.
+      if (n >= MAX_WORDS && !/\d|^[a-f]{2}( [a-f]{2})+$/.test(run)) break
       for (const index of indexes) {
-        for (const form of [...(n < MAX_WORDS ? spellings(run) : []), ...(phone ? [phone] : [])]) {
+        for (const form of [...(n < MAX_WORDS ? spellings(run) : []), ...codes]) {
           const domain = index.find(form)
           if (domain) return domain
         }

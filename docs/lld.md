@@ -666,8 +666,10 @@ punctuation around them, and compares every run of one to four words, by
 keyed hash, with the store's real values. Only distinctive values are looked
 for: values of text, numbers, uuids, IP addresses and ObjectIds (never a boolean, an enum, a date or bytes), of one to four
 words and at least four characters, and numbers of six digits or more, so years, ports and line numbers are not
-findings. A phone number (8 to 15 digits, after a `+` or in three groups or more) is stored and compared by its digits,
-in up to eight groups, as it may be written in any way; a plain number is not compared with it by a run of several. A line is one finding however many values it holds; a symbolic link inside a folder is not followed. A run that is also
+findings. What people group as they like is stored and compared by its digits and letters alone, in up to nine groups: a
+phone number (8 to 15 digits, after a `+` or in three groups or more; `00` counts as its `+`), a number of 13 to 19
+digits such as a card's, an IBAN, a MAC address and a UUID. `85,250.50` is compared as `85250.50`, and a URL of more than
+four words as a whole. A line is one finding however many values it holds; a symbolic link inside a folder is not followed. A run that is also
 a fake is not counted: it is what the agent was shown. An API's own words in
 paths and query names are structure, and not looked for; nor is a JSON key a query built that looks like a word
 (`paid`, a key of `json_object_agg(status, n)`), nor a real value that is a name in the
@@ -675,7 +677,7 @@ schema (a category `Data` beside a column `data`), which every transcript of a q
 word a field's json document has for a key (a network `LinkedIn`, beside a key `linkedin`), whichever Sosie met first:
 the store keeps those words' keyed hashes. A key of JSON a query built is the client's, and does not count. A key that
 is no word (an email, a name) is looked for. When Sosie starts with a field under `pass`, the values it was faked with
-before, in its own domain, are no longer looked for. A real value that is
+before, in its own domain, are no longer looked for; once it no longer passes, each is again as it is read. A real value that is
 a common word held as text rather than an enum (a role `admin`, a status
 `paid`) is looked for like any other, so a transcript that uses the word is a
 finding: such a field belongs under `pass` in `sosie.yml`, and a field that
@@ -874,7 +876,9 @@ returns `max-rows` rows and a notice.
 Tables, views, materialised views and foreign tables; columns, types, enum
 labels, single-column primary and unique keys, and foreign keys (each column
 of a composite one), read once from `pg_catalog` and mapped to the neutral
-schema; and the names of user-defined functions, operators and types. Field ids are `table.column`, or `schema.table.column` outside
+schema; and the names of user-defined functions, operators and types, which make a query one on data. An extension's
+operator in compiled code (`citext`'s `=`) is none: it reads no rows, and psql's `\d` compares the catalogs with an
+operator of that name. Field ids are `table.column`, or `schema.table.column` outside
 `public`. A partition's columns are its parent's fields. A view column shares
 the values of the column it selects unchanged, read from the view's own
 definition (`pg_get_viewdef`) with Postgres's parser: `SELECT u.email FROM

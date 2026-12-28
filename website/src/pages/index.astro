@@ -95,7 +95,7 @@ const columns = ['full_name', 'email', 'status', 'total'];
           <div class="card">
             <div class="card__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg></div>
             <h3>Consistent</h3>
-            <p>The same real value is always the same fake: across rows, tables and sessions, and from the database to the API. Foreign keys share fakes, so joins hold.</p>
+            <p>In a field, the same real value is always the same fake, in every row and every session. Foreign keys share the fakes of what they point to, so joins hold, and a person's name or email is one fake in the database and the API.</p>
           </div>
           <div class="card">
             <div class="card__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg></div>
