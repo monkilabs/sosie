@@ -27,7 +27,7 @@ Você precisa do Node 24 ou 26. Rode isto no seu próprio terminal, não no do a
 npx -y @sosie/cli
 ```
 
-Aperte Enter na primeira pergunta, e de novo quando ele pedir para baixar um Postgres pequeno (10 MB, uma única vez). O Sosie começa com uma loja de exemplo, não escreve nada na sua pasta e mostra uma consulta duas vezes:
+Aperte Enter na primeira pergunta, e de novo quando ele perguntar se pode baixar um Postgres pequeno (10 MB, uma única vez). O Sosie começa com uma loja de exemplo, não escreve nada na sua pasta e mostra uma consulta duas vezes:
 
 ```
   In the database:
@@ -41,7 +41,7 @@ Aperte Enter na primeira pergunta, e de novo quando ele pedir para baixar um Pos
 
 ## Use com os seus próprios dados
 
-**1. Inicie** com o mesmo comando, na pasta do seu projeto. Cole sua string de conexão na pergunta oculta. O mais seguro é um usuário que só possa ler. O Sosie nunca guarda a string: ele escreve um `sosie.yml` que dá o nome de uma variável para ela, e esse arquivo pode ir para o repositório. Da próxima vez, cole a string de novo, ou defina a variável antes, sem deixá-la no histórico do shell:
+**1. Inicie** com o mesmo comando, na pasta do seu projeto. Cole sua string de conexão quando ele pedir (a entrada fica oculta). O mais seguro é um usuário com acesso somente leitura. O Sosie nunca guarda a string: ele escreve um `sosie.yml` que se refere a ela por meio de uma variável, e esse arquivo pode ir para o repositório. Da próxima vez, cole a string de novo, ou defina a variável antes, sem deixá-la no histórico do shell:
 
 ```sh
 read -rs APP_URL && export APP_URL
@@ -94,15 +94,15 @@ Um segundo banco de dados ou uma API também vai em `sources`. Uma pessoa tem os
 
 ## O que ele lê
 
-[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 a 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 e 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 a 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 a 2025, e APIs [REST](https://monkilabs.github.io/sosie/docs/rest/) e [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/). Cada página mostra como criar um usuário que só possa ler.
+[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 a 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 e 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 a 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 a 2025, e APIs [REST](https://monkilabs.github.io/sosie/docs/rest/) e [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/). Cada página mostra como criar um usuário com acesso somente leitura.
 
-## Bom saber
+## É bom saber
 
-- **Um valor falso encontra sua linha de novo.** `WHERE email = 'van29@example.com'` lê a linha real por trás daquele valor falso. Em uma tabela grande, duas pessoas podem ter o mesmo nome falso, e aí você encontra uma delas.
+- **Um valor falso encontra sua linha de novo.** `WHERE email = 'van29@example.com'` lê a linha real por trás daquele valor falso. Em uma tabela grande, duas pessoas podem ter o mesmo primeiro nome falso, e aí você encontra uma delas.
 - **Depois de uma migração, inicie o Sosie de novo.** Ele lê as tabelas uma única vez, ao iniciar.
 - **A ordem e os intervalos seguem os valores reais,** então uma lista ordenada de valores falsos parece fora de ordem.
 - **`LIKE '%van%'` não encontra valores falsos,** porque filtra os valores reais.
-- **O que uma consulta calcula também é falso,** como `sum(total)`. Só `count(…)` é real.
+- **O que uma consulta calcula também é um valor falso,** como `sum(total)`. Só `count(…)` é real.
 - **O JSON que uma consulta monta é trocado à parte.** Um `id` dentro de `json_agg(…)` aponta para outra pessoa que não a da coluna `id`. Selecione as colunas em vez disso.
 - **Gravações e `EXPLAIN` são recusados.** Um plano de consulta mostraria valores reais.
 
@@ -119,7 +119,7 @@ Um segundo banco de dados ou uma API também vai em `sources`. Uma pessoa tem os
 ## Mais
 
 - [Primeiros passos](https://monkilabs.github.io/sosie/docs/), [como os valores falsos são criados](https://monkilabs.github.io/sosie/docs/how-it-works/) e [como o Sosie se compara a outras ferramentas](https://monkilabs.github.io/sosie/docs/comparison/)
-- [Como contribuir](../CONTRIBUTING.md) e o [design](../docs/hld.md)
-- [Relate uma vulnerabilidade](../SECURITY.md) em particular
+- [Como contribuir](../CONTRIBUTING.md) e o [design do sistema](../docs/hld.md)
+- [Relate uma vulnerabilidade](../SECURITY.md) de forma privada
 
-*Sosie* é "sósia" em francês, por causa de um criado do *Anfitrião* de Molière que encontra o próprio dublê exato. Licença MIT.
+*Sosie* é "sósia" em francês, por causa de um criado do *Anfitrião* de Molière que dá de cara com o seu duplo perfeito. Licença MIT.

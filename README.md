@@ -39,7 +39,7 @@ Press Enter at the first prompt, and again when it asks to download a small Post
 
 ## Use it on your own data
 
-**1. Start it** with the same command, in your project's folder. Paste your connection string at the hidden prompt. A login that can only read is safest. Sosie never saves the string: it writes a `sosie.yml` that names a variable for it, and you can commit that file. Next time, paste the string again, or set the variable first without leaving it in your shell's history:
+**1. Start it** with the same command, in your project's folder. Paste your connection string at the hidden prompt. A login that can only read is safest. Sosie never saves the string: it writes a `sosie.yml` with only the name of a variable for it, and you can commit that file. Next time, paste the string again, or set the variable first without leaving it in your shell's history:
 
 ```sh
 read -rs APP_URL && export APP_URL

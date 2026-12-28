@@ -15,7 +15,7 @@
 
 ![Die Zeilen einer Abfrage, zweimal: wie sie in der Datenbank stehen und wie der Agent sie durch Sosie sieht. Kim Lindqvist ist in beiden Bestellungen Isaac Homenick V.](../assets/sosie-double.png)
 
-Sosie ist ein Proxy, der auf deinem Rechner läuft. Du gibst deinem Agenten die Adresse von Sosie statt der deiner Datenbank oder API, und jeder Wert, den er liest, kommt als realistischer falscher Wert zurück. In einer Spalte und den Fremdschlüsseln, die auf sie zeigen, ergibt derselbe echte Wert immer denselben falschen. Joins funktionieren also weiter, und Code, der mit den falschen Werten geschrieben wurde, läuft mit den echten Daten.
+Sosie ist ein Proxy, der auf deinem Rechner läuft. Du gibst deinem Agenten die Adresse von Sosie statt der deiner Datenbank oder API, und jeder Wert, den er liest, kommt als realistischer Fake-Wert zurück. In einer Spalte und den Fremdschlüsseln, die auf sie zeigen, ergibt derselbe echte Wert immer denselben Fake-Wert. Joins funktionieren also weiter, und Code, der mit den Fake-Werten geschrieben wurde, läuft mit den echten Daten.
 
 Es funktioniert mit **PostgreSQL, MySQL, MongoDB, SQL Server, REST und GraphQL**. Es liest nur und schickt niemandem etwas, auch uns nicht.
 
@@ -41,7 +41,7 @@ Drück bei der ersten Frage Enter und noch einmal, wenn es ein kleines Postgres 
 
 ## Verwende es mit deinen eigenen Daten
 
-**1. Starte es** mit demselben Befehl im Ordner deines Projekts. Füg deinen Verbindungsstring bei der verdeckten Eingabe ein. Am sichersten ist ein Zugang, der nur lesen darf. Sosie speichert den String nie: Es schreibt eine `sosie.yml`, die eine Variable dafür nennt, und diese Datei kannst du committen. Beim nächsten Mal fügst du den String wieder ein, oder du setzt vorher die Variable, ohne dass er im Verlauf deiner Shell landet:
+**1. Starte es** mit demselben Befehl im Ordner deines Projekts. Füg deinen Verbindungsstring bei der verdeckten Eingabe ein. Am sichersten ist ein Zugang, der nur lesen darf. Sosie speichert den String nie: Es schreibt eine `sosie.yml`, in der dafür eine Variable steht, und diese Datei kannst du committen. Beim nächsten Mal fügst du den String wieder ein, oder du setzt vorher die Variable, ohne dass er im Verlauf deiner Shell landet:
 
 ```sh
 read -rs APP_URL && export APP_URL
@@ -79,7 +79,7 @@ Schreib `npx @sosie/cli` statt `sosie`, oder installiere es einmal mit `npm i -g
 
 ## Einstellungen
 
-Es gibt eine einzige Datei, `sosie.yml`. Sie nennt, was Sosie liest, und die Felder, die echt bleiben. Dein Code braucht das bei jedem Wert, den er vergleicht, etwa `status = 'paid'`:
+Es gibt eine einzige Datei, `sosie.yml`. Darin steht, was Sosie liest und welche Felder echt bleiben. Dein Code braucht das bei jedem Wert, den er vergleicht, etwa `status = 'paid'`:
 
 ```yaml
 pass:
@@ -90,7 +90,7 @@ sources:
     upstream: ${APP_URL}
 ```
 
-Eine zweite Datenbank oder eine API gehört auch unter `sources`. Eine Person hat in jeder Quelle dieselben falschen Werte. [Alle Einstellungen](https://monkilabs.github.io/sosie/docs/configuration/).
+Eine zweite Datenbank oder eine API gehört auch unter `sources`. Eine Person hat in jeder Quelle dieselben Fake-Werte. [Alle Einstellungen](https://monkilabs.github.io/sosie/docs/configuration/).
 
 ## Was es liest
 
@@ -98,11 +98,11 @@ Eine zweite Datenbank oder eine API gehört auch unter `sources`. Eine Person ha
 
 ## Gut zu wissen
 
-- **Ein falscher Wert findet seine Zeile wieder.** `WHERE email = 'van29@example.com'` liest die echte Zeile hinter diesem falschen Wert. In einer großen Tabelle können zwei Personen denselben falschen Vornamen haben, dann findest du eine von ihnen.
+- **Ein Fake-Wert findet seine Zeile wieder.** `WHERE email = 'van29@example.com'` liest die echte Zeile hinter diesem Fake-Wert. In einer großen Tabelle können zwei Personen denselben Fake-Vornamen haben, dann findest du eine von ihnen.
 - **Starte Sosie nach einer Migration neu.** Es liest die Tabellen nur einmal, beim Start.
-- **Reihenfolge und Bereiche richten sich nach den echten Werten,** deshalb sieht eine sortierte Liste falscher Werte unsortiert aus.
-- **`LIKE '%van%'` findet keine falschen Werte,** weil es die echten filtert.
-- **Was eine Abfrage berechnet, ist auch falsch,** etwa `sum(total)`. Nur `count(…)` ist echt.
+- **Reihenfolge und Bereiche richten sich nach den echten Werten,** deshalb sieht eine sortierte Liste von Fake-Werten unsortiert aus.
+- **`LIKE '%van%'` findet keine Fake-Werte,** weil es die echten filtert.
+- **Was eine Abfrage berechnet, ist auch ein Fake-Wert,** etwa `sum(total)`. Nur `count(…)` ist echt.
 - **JSON, das eine Abfrage zusammenbaut, wird für sich ersetzt.** Eine `id` in `json_agg(…)` zeigt auf jemand anderen als die Spalte `id`. Frag stattdessen die Spalten ab.
 - **Schreibzugriffe und `EXPLAIN` werden abgelehnt.** Ein Abfrageplan würde echte Werte zeigen.
 
@@ -111,15 +111,15 @@ Eine zweite Datenbank oder eine API gehört auch unter `sources`. Eine Person ha
 - **Vor einem Agenten, der es aufs Raten anlegt.** Filter laufen auf den echten Daten, mit vielen Ja-Nein-Abfragen lässt sich also ein Wert herausfinden.
 - **Vor einem Agenten auf demselben Rechner, der gezielt sucht.** Er kann lesen, was du lesen kannst, auch deine Zugangsdaten. Dagegen hilft es, [Sosie auf einem anderen Rechner laufen zu lassen](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it).
 - **Vor dem, was nie durch Sosie lief,** etwa einer Logdatei mit echten Namen.
-- **Vor sichtbaren Booleans und Enum-Werten,** etwa einer Rolle. Sie werden nur untereinander vertauscht, manche kommen also unverändert zurück.
+- **Vor der Preisgabe von Booleans und Enum-Werten,** etwa einer Rolle. Sie werden nur untereinander vertauscht, manche kommen also unverändert zurück.
 - **Vor dem, was jemand in die Struktur geschrieben hat,** etwa einem Namen im Kommentar einer Spalte. Tabellen- und Spaltennamen bleiben, wie sie sind.
 
 [Sicherheit](https://monkilabs.github.io/sosie/docs/security/) erklärt mehr und sagt, was Sosie auf deinem Rechner speichert.
 
 ## Mehr
 
-- [Erste Schritte](https://monkilabs.github.io/sosie/docs/), [wie die falschen Werte entstehen](https://monkilabs.github.io/sosie/docs/how-it-works/) und [Sosie im Vergleich mit anderen Werkzeugen](https://monkilabs.github.io/sosie/docs/comparison/)
-- [Mitmachen](../CONTRIBUTING.md) und der [Entwurf](../docs/hld.md)
+- [Erste Schritte](https://monkilabs.github.io/sosie/docs/), [wie die Fake-Werte entstehen](https://monkilabs.github.io/sosie/docs/how-it-works/) und [Sosie im Vergleich mit anderen Werkzeugen](https://monkilabs.github.io/sosie/docs/comparison/)
+- [Mitmachen](../CONTRIBUTING.md) und das [Systemdesign](../docs/hld.md)
 - [Eine Sicherheitslücke melden](../SECURITY.md), vertraulich
 
 *Sosie* ist französisch für „Doppelgänger“, nach einem Diener in Molières *Amphitryon*, der seinem eigenen Ebenbild begegnet. MIT-Lizenz.

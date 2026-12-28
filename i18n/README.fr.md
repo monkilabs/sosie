@@ -41,7 +41,7 @@ Appuyez sur Entrée à la première question, puis encore une fois quand il prop
 
 ## Utilisez-le sur vos propres données
 
-**1. Démarrez-le** avec la même commande, dans le dossier de votre projet. Collez votre chaîne de connexion à la question masquée. Le plus sûr est un compte qui ne peut que lire. Sosie n'enregistre jamais cette chaîne : il écrit un `sosie.yml` qui nomme une variable pour elle, et vous pouvez committer ce fichier. La fois suivante, collez de nouveau la chaîne, ou définissez d'abord la variable sans la laisser dans l'historique de votre shell :
+**1. Démarrez-le** avec la même commande, dans le dossier de votre projet. Collez votre chaîne de connexion quand il la demande (la saisie est masquée). Le plus sûr est un compte en lecture seule. Sosie n'enregistre jamais cette chaîne : il écrit un `sosie.yml` qui y fait référence par une variable, et vous pouvez committer ce fichier. La fois suivante, collez de nouveau la chaîne, ou définissez d'abord la variable sans la laisser dans l'historique de votre shell :
 
 ```sh
 read -rs APP_URL && export APP_URL
@@ -73,13 +73,13 @@ Vous préférez que votre agent vous guide ? Collez-lui ceci. Il ne demande jama
 | `sosie` | Démarre Sosie. La première fois, il demande quoi lire, ou vous montre l'exemple |
 | `sosie init` | Écrit seulement `sosie.yml` |
 | `sosie mcp` | Le serveur MCP qu'un assistant exécute |
-| `sosie scan <path>` | Cherche dans les transcriptions et les journaux de vraies valeurs que Sosie a remplacées |
+| `sosie scan <path>` | Cherche dans les transcriptions et les logs de vraies valeurs que Sosie a remplacées |
 
 Mettez `npx @sosie/cli` à la place de `sosie`, ou installez-le une fois avec `npm i -g @sosie/cli`.
 
 ## Réglages
 
-Il n'y a qu'un fichier, `sosie.yml`. Il nomme ce que Sosie lit, et les champs qui restent vrais. Votre code en a besoin pour toute valeur qu'il compare, comme `status = 'paid'` :
+Il n'y a qu'un fichier, `sosie.yml`. Il indique ce que Sosie lit et les champs qui gardent leurs vraies valeurs. Votre code en a besoin pour toute valeur qu'il compare, comme `status = 'paid'` :
 
 ```yaml
 pass:
@@ -94,7 +94,7 @@ Une deuxième base de données ou une API se place aussi sous `sources`. Une per
 
 ## Ce qu'il lit
 
-[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 à 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 et 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 à 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 à 2025, et les API [REST](https://monkilabs.github.io/sosie/docs/rest/) et [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/). Chaque page montre comment créer un compte qui ne peut que lire.
+[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 à 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 et 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 à 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 à 2025, et les API [REST](https://monkilabs.github.io/sosie/docs/rest/) et [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/). Chaque page montre comment créer un compte en lecture seule.
 
 ## Bon à savoir
 
@@ -102,15 +102,15 @@ Une deuxième base de données ou une API se place aussi sous `sources`. Une per
 - **Après une migration, redémarrez Sosie.** Il ne lit les tables qu'une fois, au démarrage.
 - **L'ordre et les intervalles suivent les vraies valeurs :** une liste triée de fausses valeurs paraît donc en désordre.
 - **`LIKE '%van%'` ne trouve pas les fausses valeurs,** car il filtre les vraies.
-- **Ce qu'une requête calcule est faux aussi,** comme `sum(total)`. Seul `count(…)` est vrai.
+- **Ce qu'une requête calcule est aussi une fausse valeur,** comme `sum(total)`. Seul `count(…)` est vrai.
 - **Le JSON qu'une requête construit est remplacé à part.** Un `id` dans `json_agg(…)` désigne quelqu'un d'autre que la colonne `id`. Sélectionnez plutôt les colonnes.
 - **Les écritures et `EXPLAIN` sont refusés.** Un plan de requête montrerait de vraies valeurs.
 
 ## Ce contre quoi il ne protège pas
 
-- **Un agent qui cherche à deviner.** Les filtres portent sur les vraies données : beaucoup de requêtes appelant un oui ou un non peuvent révéler une valeur.
+- **Un agent qui cherche à deviner.** Les filtres portent sur les vraies données : de nombreuses requêtes de type oui/non peuvent révéler une valeur.
 - **Un agent sur la même machine qui se met à fouiller.** Il peut lire ce que vous pouvez lire, vos identifiants compris. Contre cela, [faites tourner Sosie sur une autre machine](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it).
-- **Ce qui n'est jamais passé par Sosie,** comme un journal qui contient de vrais noms.
+- **Ce qui n'est jamais passé par Sosie,** comme un fichier de log qui contient de vrais noms.
 - **Les booléens et les libellés d'énumération,** comme un rôle. Ils sont seulement mélangés entre eux, et certains reviennent donc tels quels.
 - **Ce que quelqu'un a écrit dans la structure,** comme un nom dans le commentaire d'une colonne. Les noms des tables et des colonnes restent tels quels.
 

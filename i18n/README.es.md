@@ -17,7 +17,7 @@
 
 Sosie es un proxy que se ejecuta en tu máquina. Le das a tu agente la dirección de Sosie en lugar de la de tu base de datos o tu API, y cada valor que lee vuelve convertido en un valor falso realista. En una columna y en las claves foráneas que apuntan a ella, el mismo valor real siempre da el mismo valor falso, así que los joins siguen funcionando y el código escrito con los valores falsos funciona con los datos reales.
 
-Funciona con **PostgreSQL, MySQL, MongoDB, SQL Server, REST y GraphQL**. Solo lee, y no envía nada a nadie, tampoco a nosotros.
+Funciona con **PostgreSQL, MySQL, MongoDB, SQL Server, REST y GraphQL**. Solo lee, y no envía nada a nadie, ni siquiera a nosotros.
 
 ## Pruébalo
 
@@ -27,7 +27,7 @@ Necesitas Node 24 o 26. Ejecuta esto en tu propia terminal, no en la de tu agent
 npx -y @sosie/cli
 ```
 
-Pulsa Intro en la primera pregunta, y otra vez cuando pida descargar un Postgres pequeño (10 MB, una sola vez). Sosie arranca con una tienda de ejemplo, no escribe nada en tu carpeta y muestra una consulta dos veces:
+Pulsa Intro en la primera pregunta, y otra vez cuando pregunte si puede descargar un Postgres pequeño (10 MB, una sola vez). Sosie arranca con una tienda de ejemplo, no escribe nada en tu carpeta y muestra una consulta dos veces:
 
 ```
   In the database:
@@ -41,7 +41,7 @@ Pulsa Intro en la primera pregunta, y otra vez cuando pida descargar un Postgres
 
 ## Úsalo con tus propios datos
 
-**1. Arráncalo** con el mismo comando, en la carpeta de tu proyecto. Pega tu cadena de conexión en la pregunta oculta. Lo más seguro es un usuario que solo pueda leer. Sosie nunca guarda la cadena: escribe un `sosie.yml` que nombra una variable para ella, y ese archivo lo puedes subir al repositorio. La próxima vez, pega la cadena de nuevo, o define antes la variable sin dejarla en el historial de tu shell:
+**1. Arráncalo** con el mismo comando, en la carpeta de tu proyecto. Pega tu cadena de conexión cuando te la pida (la entrada está oculta). Lo más seguro es un usuario de solo lectura. Sosie nunca guarda la cadena: escribe un `sosie.yml` que hace referencia a ella mediante una variable, y ese archivo lo puedes subir al repositorio. La próxima vez, pega la cadena de nuevo, o define antes la variable sin dejarla en el historial de tu shell:
 
 ```sh
 read -rs APP_URL && export APP_URL
@@ -73,13 +73,13 @@ claude plugin install sosie@sosie
 | `sosie` | Arranca Sosie. La primera vez pregunta qué debe leer, o te enseña el ejemplo |
 | `sosie init` | Solo escribe `sosie.yml` |
 | `sosie mcp` | El servidor MCP que ejecuta un asistente |
-| `sosie scan <path>` | Busca en transcripciones y registros valores reales que Sosie ha sustituido |
+| `sosie scan <path>` | Busca en transcripciones y logs valores reales que Sosie ha sustituido |
 
 Pon `npx @sosie/cli` en lugar de `sosie`, o instálalo una vez con `npm i -g @sosie/cli`.
 
 ## Ajustes
 
-Hay un solo archivo, `sosie.yml`. Nombra lo que Sosie lee y los campos que siguen siendo reales. Tu código lo necesita para cualquier valor que compare, como `status = 'paid'`:
+Hay un solo archivo, `sosie.yml`. Indica qué lee Sosie y qué campos siguen siendo reales. Tu código necesita esto último para cualquier valor con el que compare, como `status = 'paid'`:
 
 ```yaml
 pass:
@@ -94,23 +94,23 @@ Una segunda base de datos o una API también va en `sources`. Una persona tiene 
 
 ## Qué lee
 
-[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 a 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 y 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 a 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 a 2025, y API [REST](https://monkilabs.github.io/sosie/docs/rest/) y [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/). Cada página explica cómo crear un usuario que solo pueda leer.
+[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 a 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 y 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 a 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 a 2025, y las API [REST](https://monkilabs.github.io/sosie/docs/rest/) y [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/). Cada página explica cómo crear un usuario de solo lectura.
 
 ## Conviene saber
 
-- **Un valor falso vuelve a encontrar su fila.** `WHERE email = 'van29@example.com'` lee la fila real que hay detrás de ese valor falso. En una tabla grande, dos personas pueden compartir un nombre falso, y entonces encuentras a una de ellas.
+- **Un valor falso vuelve a encontrar su fila.** `WHERE email = 'van29@example.com'` lee la fila real que hay detrás de ese valor falso. En una tabla grande, dos personas pueden compartir un nombre de pila falso, y entonces encuentras a una de ellas.
 - **Después de una migración, vuelve a arrancar Sosie.** Lee las tablas una sola vez, al arrancar.
 - **El orden y los rangos siguen los valores reales,** así que una lista ordenada de valores falsos parece desordenada.
 - **`LIKE '%van%'` no encuentra valores falsos,** porque filtra los reales.
-- **Lo que calcula una consulta también es falso,** como `sum(total)`. Solo `count(…)` es real.
-- **El JSON que construye una consulta se falsea por separado.** Un `id` dentro de `json_agg(…)` apunta a otra persona que la columna `id`. Selecciona las columnas en su lugar.
+- **Lo que calcula una consulta también es un valor falso,** como `sum(total)`. Solo `count(…)` es real.
+- **El JSON que construye una consulta se falsea por separado.** Un `id` dentro de `json_agg(…)` apunta a una persona distinta de la que indica la columna `id`. Selecciona las columnas en su lugar.
 - **Las escrituras y `EXPLAIN` se rechazan.** Un plan de consulta mostraría valores reales.
 
 ## De qué no protege
 
 - **De un agente que se propone adivinar.** Los filtros se aplican a los datos reales, así que con muchas consultas de sí o no se puede deducir un valor.
 - **De un agente en la misma máquina que se pone a buscar.** Puede leer lo mismo que tú, incluidas tus credenciales. Contra eso, [ejecuta Sosie en otra máquina](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it).
-- **De lo que nunca pasó por Sosie,** como un registro con nombres reales.
+- **De lo que nunca pasó por Sosie,** como un archivo de log con nombres reales.
 - **De los booleanos y las etiquetas de un enum,** como un rol. Solo se barajan entre sí, así que algunos vuelven tal cual.
 - **De lo que alguien escribió en la estructura,** como un nombre en el comentario de una columna. Los nombres de tablas y columnas se quedan como están.
 
