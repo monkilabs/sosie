@@ -15,6 +15,8 @@
 
 ![As linhas de uma consulta, duas vezes: como estão no banco de dados e como o agente as vê pelo Sosie. Kim Lindqvist é Isaac Homenick V nos dois pedidos.](../assets/sosie-double.png)
 
+[Veja funcionando, em 45 segundos](https://monkilabs.github.io/sosie/#demo) (em inglês).
+
 O Sosie é um proxy que roda na sua máquina. Você dá ao seu agente o endereço do Sosie em vez do endereço do seu banco de dados ou da sua API, e cada valor que ele lê volta como um valor falso realista. Em uma coluna e nas chaves estrangeiras que apontam para ela, o mesmo valor real sempre vira o mesmo valor falso, então os joins continuam funcionando, e o código escrito com os valores falsos roda nos dados reais.
 
 Funciona com **PostgreSQL, MySQL, MongoDB, SQL Server, REST e GraphQL**. Ele só lê, e não envia nada para ninguém, nem para nós.

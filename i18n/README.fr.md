@@ -15,6 +15,8 @@
 
 ![Les lignes d'une même requête, deux fois : telles que la base les contient, et telles que l'agent les voit à travers Sosie. Kim Lindqvist est Isaac Homenick V dans les deux commandes.](../assets/sosie-double.png)
 
+[Regardez-le fonctionner, en 45 secondes](https://monkilabs.github.io/sosie/#demo) (en anglais).
+
 Sosie est un proxy qui tourne sur votre machine. Vous donnez à votre agent l'adresse de Sosie au lieu de celle de votre base de données ou de votre API, et chaque valeur qu'il lit revient sous la forme d'une fausse valeur réaliste. Dans une colonne et dans les clés étrangères qui y renvoient, la même vraie valeur donne toujours la même fausse valeur : les jointures fonctionnent toujours, et le code écrit avec les fausses valeurs tourne sur les vraies données.
 
 Il fonctionne avec **PostgreSQL, MySQL, MongoDB, SQL Server, REST et GraphQL**. Il ne fait que lire, et n'envoie rien à personne, pas même à nous.

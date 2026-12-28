@@ -1,18 +1,18 @@
 {
  "fake": [
-  "Dameon Conroy",
-  "payton16@example.org"
+  "Alisha Padberg",
+  "kitty10@example.com"
  ],
  "steps": [
   {
    "terminal": "sosie",
    "typed": "npx @sosie/cli",
-   "output": "\n  No sosie.yml here yet: one, with the first database or API Sosie reads.\n  Just looking? Press Enter, and Sosie starts on a sample database instead.\n\n  Its connection string, or the API's URL (hidden): "
+   "output": "\n  No sosie.yml here yet. Let's write one: which database or API should Sosie read?\n  Just looking? Press Enter, and Sosie starts on a sample database instead.\n\n  Its connection string, or the API's URL (hidden): "
   },
   {
    "terminal": "sosie",
    "typed": "\n",
-   "output": "\n  ✓ A sample shop, in memory: every person in it is made up. Nothing is written to this folder.\n\n  ✓ shop  127.0.0.1:40225/shop, read-only: 3 tables\n  ✓ Every value is faked; 1 field passes (orders.status)\n\n  One query, twice:\n\n    SELECT c.full_name, c.email, o.status, o.total\n    FROM orders o JOIN customers c ON c.id = o.customer_id\n    ORDER BY o.id LIMIT 3\n\n  In the database:\n    Kim Lindqvist     kim@lindqvist.example      shipped    2247.60\n    Kim Lindqvist     kim@lindqvist.example      shipped    85.80\n    Giulia Marchetti  giulia@marchetti.example   cancelled  189.00\n\n  What your agent sees:\n    Dameon Conroy     payton16@example.org       shipped    6100.52\n    Dameon Conroy     payton16@example.org       shipped    36.56\n    Maverick Hessel   mose.hirthe60@example.org  cancelled  133.95\n\n  shop:                      postgres://localhost:7674/shop\n  Claude Code:               claude plugin marketplace add monkilabs/sosie\n                             claude plugin install sosie@sosie\n  Any MCP client:            npx @sosie/cli mcp\n  Your own data:             stop Sosie with Ctrl+C, and start it again with a connection string\n\n"
+   "output": "\n  ✓ A sample shop, in memory: every person in it is made up. Nothing is written to this folder.\n\n  ✓ shop  127.0.0.1:41501/shop, read-only: 3 tables\n  ✓ Every value is faked. Booleans and enum labels are only shuffled, so one may come back as it is\n  ✓ One field passes unchanged: orders.status\n\n  One query, twice:\n\n    SELECT c.full_name, c.email, o.status, o.total\n    FROM orders o JOIN customers c ON c.id = o.customer_id\n    ORDER BY o.id LIMIT 3\n\n  In the database:\n    Kim Lindqvist      kim@lindqvist.example     shipped    2247.60\n    Kim Lindqvist      kim@lindqvist.example     shipped    85.80\n    Giulia Marchetti   giulia@marchetti.example  cancelled  189.00\n\n  What your agent sees:\n    Alisha Padberg     kitty10@example.com       shipped    6082.62\n    Alisha Padberg     kitty10@example.com       shipped    62.23\n    Mr. Helmer Larson  cale.stokes@example.net   cancelled  537.48\n\n  shop:                      postgres://localhost:7674/shop\n  Claude Code:               claude plugin marketplace add monkilabs/sosie\n                             claude plugin install sosie@sosie\n  Any MCP client:            npx @sosie/cli mcp\n  Your own data:             stop Sosie with Ctrl+C, and start it again with a connection string\n\n"
   },
   {
    "terminal": "psql",
@@ -22,12 +22,12 @@
   {
    "terminal": "psql",
    "typed": "SELECT full_name, status, total\nFROM orders JOIN customers c\n  ON c.id = customer_id\nORDER BY orders.id LIMIT 3;",
-   "output": "SELECT full_name, status, total\nshop-> FROM orders JOIN customers c\nshop->   ON c.id = customer_id\nshop-> ORDER BY orders.id LIMIT 3;\n    full_name    |  status   |  total  \n-----------------+-----------+---------\n Dameon Conroy   | shipped   | 6100.52\n Dameon Conroy   | shipped   |   36.56\n Maverick Hessel | cancelled |  133.95\n(3 rows)\n\nshop=> "
+   "output": "SELECT full_name, status, total\nshop-> FROM orders JOIN customers c\nshop->   ON c.id = customer_id\nshop-> ORDER BY orders.id LIMIT 3;\n     full_name     |  status   |  total  \n-------------------+-----------+---------\n Alisha Padberg    | shipped   | 6082.62\n Alisha Padberg    | shipped   |   62.23\n Mr. Helmer Larson | cancelled |  537.48\n(3 rows)\n\nshop=> "
   },
   {
    "terminal": "psql",
-   "typed": "SELECT full_name, city FROM customers\nWHERE email = 'payton16@example.org';",
-   "output": "SELECT full_name, city FROM customers\nshop-> WHERE email = 'payton16@example.org';\n   full_name   |  city  \n---------------+--------\n Dameon Conroy | Moline\n(1 row)\n\nshop=> "
+   "typed": "SELECT full_name, city FROM customers\nWHERE email = 'kitty10@example.com';",
+   "output": "SELECT full_name, city FROM customers\nshop-> WHERE email = 'kitty10@example.com';\n   full_name    |    city    \n----------------+------------\n Alisha Padberg | Pine Bluff\n(1 row)\n\nshop=> "
   },
   {
    "terminal": "psql",

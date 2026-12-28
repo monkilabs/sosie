@@ -18,6 +18,10 @@ def until(fd,pat,limit=60):
     time.sleep(.3)
     while select.select([fd],[],[],0.3)[0]:buf+=os.read(fd,65536)
     return re.sub(r'\x1b\[[0-9;?]*[A-Za-z]','',buf.decode()).replace('\r\n','\n')
+# Once before the recording: it asks to download the sample's small Postgres, and keeps it. The video starts after that.
+if not os.path.isdir(os.path.join(home,'sample')):
+    pid,fd=start(['npx','--yes','@sosie/cli']);until(fd,rb'\(hidden\)');os.write(fd,b'\r');until(fd,rb'\(Y/n\)');os.write(fd,b'\r')
+    until(fd,rb'postgres://localhost:\d+/shop[\s\S]*connection string');os.write(fd,b'\x03');time.sleep(5);os.close(fd)
 steps=[]
 sp,sf=start(['npx','--yes','@sosie/cli'])
 a=until(sf,rb'\(hidden\)');os.write(sf,b'\r')

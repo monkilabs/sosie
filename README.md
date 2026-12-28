@@ -13,6 +13,8 @@
 
 ![One query's rows twice: as the database holds them, and as the agent sees them through Sosie. Kim Lindqvist is Isaac Homenick V in both orders.](assets/sosie-double.png)
 
+[Watch it run, in 45 seconds](https://monkilabs.github.io/sosie/#demo).
+
 Sosie is a proxy that runs on your machine. You give your agent Sosie's address instead of your database's or API's, and every value it reads comes back as a realistic fake. In a column and the foreign keys to it, the same real value is always the same fake, so joins still work, and code written against the fakes runs on the real data.
 
 It works with **PostgreSQL, MySQL, MongoDB, SQL Server, REST and GraphQL**. It only reads, and it sends nothing to anyone, us included.
