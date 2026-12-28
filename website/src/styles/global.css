@@ -1103,3 +1103,13 @@ kbd {
   overflow-wrap: normal;
   white-space: nowrap;
 }
+
+/* The demo video on the promo page. */
+.demo {
+  display: block;
+  width: min(100%, 640px);
+  height: auto;
+  margin-top: 32px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius);
+}

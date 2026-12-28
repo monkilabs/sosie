@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Sosie's demo video, drawn at time t by window.draw(t). Every line in the terminal is from session.json, a real run. -->
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { width: 1080px; height: 1080px; background: #0b0d10; color: #e6e8eb; font-family: Inter, system-ui, sans-serif; overflow: hidden; position: relative }
+  .caption { position: absolute; left: 48px; right: 48px; top: 44px; height: 176px; display: flex; flex-direction: column; justify-content: center; font-size: 54px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; text-wrap: balance }
+  .caption b { color: #5eead4 } .caption i { color: #f5b04c; font-style: normal }
+  .term { position: absolute; left: 32px; right: 32px; top: 244px; bottom: 32px; background: #11141a; border: 2px solid #2a313b; border-radius: 20px; overflow: hidden }
+  .bar { height: 62px; background: #181c23; border-bottom: 2px solid #1f242c; display: flex; align-items: center; padding: 0 26px; font-size: 27px; color: #9ba4af; position: relative; z-index: 2 }
+  .view { position: absolute; left: 24px; right: 0; top: 80px; bottom: 0 }
+  .lines { position: absolute; left: 0; top: 0; transform-origin: 0 0; font: 36px/50px 'DejaVu Sans Mono', monospace; white-space: pre }
+  .lines div { height: 50px }
+  .real { color: #f5b04c } .fake { color: #5eead4 } .err { color: #fca5a5 } .dim { color: #7d8792 } .cur { background: #9ba4af }
+  .end { position: absolute; inset: 0; z-index: 3; background: #0b0d10; display: flex; flex-direction: column; justify-content: center; padding: 0 64px; gap: 44px }
+  .end h1 { font-size: 76px; line-height: 1.12; letter-spacing: -.03em } .end h1 span { color: #5eead4 }
+  .end code { font: 60px 'DejaVu Sans Mono', monospace; background: #11141a; border: 2px solid rgba(94,234,212,.4); border-radius: 20px; padding: 34px 40px; align-self: stretch }
+  .end code s { color: #66707c; text-decoration: none }
+  .end p { font-size: 40px; line-height: 1.4; color: #c3c9d0 } .end p b { color: #e6e8eb }
+</style>
+<div class="caption"></div>
+<div class="term"><div class="bar"></div><div class="view"><div class="lines"></div></div></div>
+<div class="end">
+  <h1>Your AI agent sees a double of your data. <span>Never the real thing.</span></h1>
+  <code><s>$ </s>npx @sosie/cli</code>
+  <p>Press Enter to try it on a sample shop.<br>Open source, and it runs on your machine.</p>
+  <p><b>github.com/monkilabs/sosie</b></p>
+</div>
+<script>
+  const COLS = 46, CHAR = 36 * 0.60205, LINE = 50
+  const $ = (s) => document.querySelector(s)
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  const ease = (x) => (x = Math.min(1, Math.max(0, x)), x * x * (3 - 2 * x))
+  let scenes, captions, END, shown = {}
+  const set = (key, el, value, write) => { if (shown[key] !== value) { shown[key] = value; write(el, value) } }
+
+  window.setup = ({ fake, steps }) => {
+    const real = 'Kim Lindqvist', first = fake[0].split(' ')[0]
+    const paint = (line, block) => {
+      let h = esc(line)
+      if (/^ERROR/.test(line)) return `<span class="err">${h}</span>`
+      if (/^\s+✓/.test(line)) h = h.replace('✓', '<span class="fake">✓</span>')
+      const m = /^( +)(\S.*?)( {2,})(\S+@\S+)(.*)$/.exec(line)
+      if (m && block) return `${m[1]}<span class="${block}">${esc(m[2])}</span>${m[3]}<span class="${block}">${esc(m[4])}</span>${esc(m[5])}`
+      if (!block && line.includes(fake[0])) return h.replace(fake[0], `<span class="fake">${fake[0]}</span>`)
+      return h
+    }
+    const [start, enter, , join, find, del] = steps
+
+    // Sosie's own terminal.
+    const S = [], add = (list, at, texts) => { for (const text of texts) list.push({ at, ...text }) }
+    add(S, 0, [{ typed: start.typed, prompt: '$ ', from: 1.3, rate: 14 }])
+    add(S, 3.1, start.output.replace(/\n$/, '').split('\n').map((l) => ({ html: /Just looking/.test(l) ? `<span class="fake">${paint(l)}</span>` : paint(l) })))
+    let block; const out = enter.output.trimEnd().split('\n').map((l) => {
+      if (/In the database:/.test(l)) block = 'real'; else if (/What your agent sees:/.test(l)) block = 'fake'; else if (!l.trim() && block === 'fake') block = undefined
+      return { html: paint(l, block), block }
+    })
+    add(S, 7.2, out)
+    const db = S.findIndex((l) => l.block === 'real')
+
+    // The agent's side.
+    const P = [], ask = (step, from, rate, answer) => {
+      const typed = step.typed.split('\n'); let at = from
+      typed.forEach((line, i) => { P.push({ at: i ? at : from - 0.6, typed: line, prompt: i ? 'shop-> ' : 'shop=> ', from: at, rate }); at += line.length / rate + 0.12 })
+      const lines = step.output.split('\n').slice(typed.length); lines.pop()
+      add(P, answer, lines.map((l) => ({ html: paint(l) })))
+    }
+    ask(join, 18.2, 30, 22); const second = P.length
+    ask(find, 27.4, 28, 30.6)
+    ask(del, 35.2, 20, 36.6); P.push({ at: 36.6, typed: '', prompt: 'shop=> ', from: 99, rate: 1 })
+
+    scenes = [
+      { until: 17.6, bar: 'your terminal', lines: S, camera: [[0, 0, 0, COLS], [3.0, 0, 0, COLS], [3.7, 0, 0, 77], [7.2, 0, 0, 77], [8.2, 1, db - 1.6, 49]],
+        focus: (t) => t < 8 ? null : t < 12.4 ? 'real' : 'fake' },
+      { until: 40, bar: 'psql, where your agent would be', lines: P, camera: [[0, 0, 0, COLS], [26.6, 0, 0, COLS], [27.4, 0, second - 1, COLS], [34.6, 0, second - 1, COLS], [35.2, 0, second + 1, COLS], [36.6, 0, second + 1, COLS], [37.1, 0, second + 1, 58]], focus: () => null },
+    ]
+    captions = [
+      [0, 'Your AI agent sees a double of your data.'], [3.1, 'No database at hand? Press Enter for a sample shop.'],
+      [8, '<span>One query. This is what the <i>database</i> holds.</span>'], [12.4, '<span>And this is what your <b>agent</b> sees.</span>'],
+      [17.6, 'Connect as you would to any Postgres.'], [22, `<span><i>Kim</i> is <b>${first}</b> in both orders, so joins hold.</span>`],
+      [27.2, 'Now search by the fake email…'], [30.6, '<span>…and Sosie finds <i>Kim’s</i> row. It still shows you the <b>double</b>.</span>'], [35, 'It reads. It never writes.'],
+    ]
+    END = 45
+    return END
+  }
+
+  window.draw = (t) => {
+    const scene = scenes.find((s) => t < s.until) ?? scenes.at(-1)
+    const caption = captions.findLast(([at]) => t >= at)
+    set('caption', $('.caption'), caption[1], (el, v) => (el.innerHTML = v))
+    set('captionFade', $('.caption'), ease((t - caption[0]) / 0.3 + (caption[0] ? 0 : 1)).toFixed(2), (el, v) => (el.style.opacity = v))
+    set('bar', $('.bar'), scene.bar, (el, v) => (el.textContent = v))
+    const focus = scene.focus(t)
+    let html = ''
+    for (const line of scene.lines) {
+      if (t < line.at) break
+      if (line.typed === undefined) { html += `<div style="opacity:${focus && line.block !== focus ? 0.3 : 1}">${line.html || ' '}</div>`; continue }
+      const n = Math.max(0, Math.floor((t - line.from) * line.rate)), last = scene.lines.filter((l) => t >= l.at).at(-1) === line
+      html += `<div style="opacity:${focus ? 0.3 : 1}"><span class="dim">${esc(line.prompt)}</span>${esc(line.typed.slice(0, n))}${last && (n < line.typed.length || t % 1 < 0.55) ? '<span class="cur"> </span>' : ''}</div>`
+    }
+    set('lines', $('.lines'), html, (el, v) => (el.innerHTML = v))
+    const k = scene.camera, i = Math.max(0, k.findLastIndex(([at]) => t >= at)), a = k[i], b = k[i + 1] ?? a
+    const p = b === a ? 0 : ease((t - a[0]) / (b[0] - a[0])), mix = (n) => a[n] + (b[n] - a[n]) * p, zoom = COLS / mix(3)
+    set('camera', $('.lines'), `scale(${zoom.toFixed(4)}) translate(${(-mix(1) * CHAR).toFixed(1)}px,${(-mix(2) * LINE).toFixed(1)}px)`, (el, v) => (el.style.transform = v))
+    set('end', $('.end'), ease((t - 39.4) / 0.5).toFixed(2), (el, v) => (el.style.opacity = v))
+    const now = JSON.stringify(shown), same = now === window.last; window.last = now
+    return !same
+  }
+</script>
