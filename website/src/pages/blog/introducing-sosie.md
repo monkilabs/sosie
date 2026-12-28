@@ -75,6 +75,8 @@ In your project's folder, in your own terminal:
 npx @sosie/cli
 ```
 
-Sosie is MIT-licensed and [on GitHub](https://github.com/monkilabs/sosie). It is young, at 0.6, and I would like to hear
+Just looking? Press Enter at the first prompt, and Sosie starts on a sample shop, with no database of yours involved.
+
+Sosie is MIT-licensed and [on GitHub](https://github.com/monkilabs/sosie). It is young, at 0.7, and I would like to hear
 where it breaks: a driver it confuses, a type it fakes badly, a query it should allow and refuses.
 [Open an issue](https://github.com/monkilabs/sosie/issues), or start with the [docs](../../docs/).
