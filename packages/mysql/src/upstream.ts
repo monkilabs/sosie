@@ -194,8 +194,9 @@ export class Upstream {
         }
         const info = statement as unknown as { columns?: mysql.FieldPacket[]; parameters?: mysql.FieldPacket[] }
         const described = { columns: (info.columns ?? []).map(column), params: (info.parameters ?? []).map(column) }
-        // Closed upstream, and out of mysql2's cache, which close() alone would leave it in: each prepare asks MySQL.
-        this.connection.unprepare(sql)
+        // Closed upstream, or it counts towards the whole server's cap for as long as this session lasts. mysql2 keeps
+        // what prepare() made in no cache of its own since 3.25, so unprepare() would find nothing to close.
+        statement.close()
         resolve(described)
       })
     })

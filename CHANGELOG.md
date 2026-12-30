@@ -6,6 +6,8 @@
   November, refuses the usual login there, `caching_sha2_password`, unless the server remembers it from before. For a
   server across a network, Sosie says how to connect: with `?ssl-mode=VERIFY_IDENTITY`, or
   `?allowPublicKeyRetrieval=true` on a network you trust.
+- MySQL: a prepared statement is closed on your server again as soon as Sosie has read what it returns. With mysql2 3.25,
+  from 29 November, each stayed open until the client disconnected, and MySQL caps them for the whole server.
 - Sosie installs mysql2 3.25.0 and the MongoDB driver 7.9.0 at least, the first versions without their published security
   advisories.
 
