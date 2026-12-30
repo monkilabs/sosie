@@ -36,9 +36,20 @@
     "mysql-memory-server": "^1.18.0",
     "postgres": "^3.4.9",
     "prisma": "^7.10.1",
-    "tedious": "^20.3.9",
+    "tedious": "^20.4.1",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "^3.22.1"
+    },
+    "mongodb-memory-server-core": {
+      "mongodb": "^7.9.0"
+    },
+    "prisma": {
+      "mysql2": "^3.25.0"
+    }
   },
   "allowScripts": {
     "@embedded-postgres/darwin-arm64@18.4.0-beta.17": true

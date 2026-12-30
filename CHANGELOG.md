@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- MySQL: Sosie logs in again without TLS to a server on your machine. mysql2 3.26, which a new install takes since 30
+  November, refuses the usual login there, `caching_sha2_password`, unless the server remembers it from before. For a
+  server across a network, Sosie says how to connect: with `?ssl-mode=VERIFY_IDENTITY`, or
+  `?allowPublicKeyRetrieval=true` on a network you trust.
+- MySQL: a prepared statement is closed on your server again as soon as Sosie has read what it returns. With mysql2 3.25,
+  from 29 November, each stayed open until the client disconnected, and MySQL caps them for the whole server.
+- MySQL: `?ssl-mode=VERIFY_IDENTITY` compares the server's name with the certificate's. Before, it took any certificate
+  this machine trusts, as `VERIFY_CA` does, whoever's it was. A connection that names another server than the certificate
+  now fails, and so does one to an IP address: use the server's name.
+- MySQL: an `ssl-mode` that MySQL does not have, such as a mistyped one, is refused. Before, it meant `REQUIRED`.
+- MySQL: a server at an IPv6 address, such as `[::1]`, is found.
+- Sosie installs mysql2 3.26.0 and the MongoDB driver 7.9.0 at least, both without a published security advisory.
+
 ## 0.8.0, 28 December 2026
 
 Easier to start with. Somebody who had never seen Sosie tried it, and this release answers what stopped them. Nothing in
