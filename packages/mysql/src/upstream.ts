@@ -10,6 +10,9 @@ export interface UpstreamOptions {
 /** Modes that change how MySQL reads a statement's text: Sosie's parser reads it as MySQL does without them. */
 const LEXICAL_MODES = new Set(['ANSI_QUOTES', 'NO_BACKSLASH_ESCAPES', 'PIPES_AS_CONCAT', 'ANSI', 'IGNORE_SPACE', 'HIGH_NOT_PRECEDENCE'])
 
+/** MySQL's own values of ssl-mode. */
+const MODES = ['DISABLED', 'PREFERRED', 'REQUIRED', 'VERIFY_CA', 'VERIFY_IDENTITY']
+
 /** Whether a name or address is this machine's own. */
 const loopback = (host: string) => host.toLowerCase() === 'localhost' || host === '::1' || (isIPv4(host) && host.startsWith('127.'))
 
@@ -23,12 +26,14 @@ const loopback = (host: string) => host.toLowerCase() === 'localhost' || host ==
  */
 export function config(upstream: URL): mysql.ConnectionOptions {
   const mode = (upstream.searchParams.get('ssl-mode') ?? upstream.searchParams.get('sslmode') ?? '').toUpperCase()
+  // One mistyped would otherwise check less than its writer meant it to, and say nothing.
+  if (mode && !MODES.includes(mode)) throw new Error(`ssl-mode is one of ${MODES.join(', ')}`)
   const ssl = upstream.searchParams.get('ssl')
   // An IPv6 address stands in brackets in a URL, and nowhere else.
   const host = decodeURIComponent(upstream.hostname).replace(/^\[(.*)\]$/, '$1') || 'localhost'
   // mysql2 would compare the certificate with "localhost" instead of the address, and fail with that name.
   if (mode === 'VERIFY_IDENTITY' && isIP(host)) {
-    throw new Error("ssl-mode=VERIFY_IDENTITY compares the certificate with the server's name: give its name, not its address, or use VERIFY_CA")
+    throw new Error("ssl-mode=VERIFY_IDENTITY compares the certificate with the server's name: give its name, not its address, or use VERIFY_CA, which takes any certificate this machine trusts")
   }
   return {
     host,

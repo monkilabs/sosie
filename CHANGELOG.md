@@ -11,6 +11,7 @@
 - MySQL: `?ssl-mode=VERIFY_IDENTITY` compares the server's name with the certificate's. Before, it took any certificate
   this machine trusts, as `VERIFY_CA` does, whoever's it was. A connection that names another server than the certificate
   now fails, and so does one to an IP address: use the server's name.
+- MySQL: an `ssl-mode` that MySQL does not have, such as a mistyped one, is refused. Before, it meant `REQUIRED`.
 - MySQL: a server at an IPv6 address, such as `[::1]`, is found.
 - Sosie installs mysql2 3.26.0 and the MongoDB driver 7.9.0 at least, both without a published security advisory.
 

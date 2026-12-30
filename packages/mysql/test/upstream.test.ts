@@ -39,6 +39,10 @@ describe('ssl-mode', () => {
     for (const query of ['', '?ssl-mode=DISABLED', '?ssl-mode=PREFERRED']) expect(ssl(query)).toBeUndefined()
   })
 
+  it.each(['VERIFY-IDENTITY', 'verify-full', 'require'])('refuses %s, which is no mode of MySQL, and names those that are', (mode) => {
+    expect(() => ssl(`?ssl-mode=${mode}`)).toThrow('ssl-mode is one of DISABLED, PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY')
+  })
+
   it.each(['10.0.0.5', '127.0.0.1', '[::1]'])('refuses VERIFY_IDENTITY to an address, %s, which no name can be compared with', (host) => {
     expect(() => ssl('?ssl-mode=VERIFY_IDENTITY', host)).toThrow("give its name, not its address, or use VERIFY_CA")
     expect(ssl('?ssl-mode=VERIFY_CA', host)).toBeDefined()
