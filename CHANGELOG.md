@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.8.1, 30 December 2026
+
+MySQL works again on a new install. Nothing in `sosie.yml` needs changing, unless a MySQL address in it has an `ssl-mode`:
+see below.
 
 - MySQL: Sosie logs in again without TLS to a server on your machine. mysql2 3.26, which a new install takes since 30
   November, refuses the usual login there, `caching_sha2_password`, unless the server remembers it from before. For a
