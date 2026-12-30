@@ -42,6 +42,8 @@ mysql --protocol=tcp -h 127.0.0.1 -P 7674 app
 `?ssl-mode=REQUIRED` (or `VERIFY_CA`, `VERIFY_IDENTITY`) on the connection string makes the connection upstream use TLS.
 `REQUIRED` encrypts without checking the server's certificate, and without `ssl-mode` there is no TLS at all, unlike
 the `mysql` client's own default: for a server across a network, use `VERIFY_IDENTITY`.
+Without TLS, MySQL's usual login works to a server on your machine only. `?allowPublicKeyRetrieval=true` allows it to
+another one: somebody on the network between could then read the password.
 Sosie's own address speaks no TLS: it is on your machine.
 
 MySQL 8.4 and 9 are tested; 8.0 is read. MariaDB is not, yet.

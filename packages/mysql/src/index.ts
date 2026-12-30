@@ -4,7 +4,7 @@ import { startEndpoint } from './endpoint.js'
 import { loadParser } from './guard.js'
 import { queryTool } from './mcp.js'
 import { readCatalog, type Catalog } from './schema.js'
-import { config } from './upstream.js'
+import { config, reason } from './upstream.js'
 
 /** The MySQL source: a local MySQL endpoint in front of a real database, read-only, every value faked. */
 export const mysql: Source = {
@@ -34,7 +34,7 @@ export const mysql: Source = {
         await connection.end().catch(() => {})
       }
     } catch (error) {
-      throw new Error(`Cannot connect to ${label}: ${(error as Error).message}`)
+      throw new Error(`Cannot connect to ${label}: ${reason(error)}`)
     }
     const counts = [`${catalog.tables} ${catalog.tables === 1 ? 'table' : 'tables'}`]
     if (catalog.views) counts.push(`${catalog.views} ${catalog.views === 1 ? 'view' : 'views'}`)

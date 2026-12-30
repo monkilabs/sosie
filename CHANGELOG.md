@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- MySQL: Sosie logs in again without TLS to a server on your machine. mysql2 3.26, which a new install takes since 30
+  November, refuses the usual login there, `caching_sha2_password`, unless the server remembers it from before. For a
+  server across a network, Sosie says how to connect: with `?ssl-mode=VERIFY_IDENTITY`, or
+  `?allowPublicKeyRetrieval=true` on a network you trust.
 - Sosie installs mysql2 3.25.0 and the MongoDB driver 7.9.0 at least, the first versions without their published security
   advisories.
 

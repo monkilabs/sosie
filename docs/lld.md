@@ -1103,7 +1103,9 @@ upstream as the client wrote it.
 
 For MySQL 8.0 and later; 8.4 LTS and 9 are tested. MariaDB is refused at start-up, for now. Its `upstream` is
 `mysql://user:password@host:3306/database`, its database named; `?ssl-mode=REQUIRED`, `VERIFY_CA` or
-`VERIFY_IDENTITY` makes the session upstream use TLS.
+`VERIFY_IDENTITY` makes the session upstream use TLS. Without TLS, `caching_sha2_password` may need the server's public
+key, which somebody between could replace by their own to read the password: Sosie asks for it from a server on this
+machine only, or with `?allowPublicKeyRetrieval=true`, and else says how to connect.
 
 ### Endpoint
 

@@ -9,12 +9,23 @@ export interface UpstreamOptions {
 /** Modes that change how MySQL reads a statement's text: Sosie's parser reads it as MySQL does without them. */
 const LEXICAL_MODES = new Set(['ANSI_QUOTES', 'NO_BACKSLASH_ESCAPES', 'PIPES_AS_CONCAT', 'ANSI', 'IGNORE_SPACE', 'HIGH_NOT_PRECEDENCE'])
 
-/** mysql2's options from the connection string: TLS when it asks for it, never a password in an argument. */
+/** This machine's own names and addresses. */
+const LOOPBACK = /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[?::1\]?)$/i
+
+/**
+ * mysql2's options from the connection string: TLS when it asks for it, never a password in an argument.
+ *
+ * Without TLS, MySQL's usual login may need the server's public key, to encrypt the password with. Somebody between
+ * Sosie and the server could send a key of their own and read the password, so mysql2 (3.26 and later) asks for the
+ * key only when told to. Nobody is between Sosie and a server on this machine; for any other, the connection string
+ * says it, in the word MySQL's own connectors use.
+ */
 export function config(upstream: URL): mysql.ConnectionOptions {
   const mode = (upstream.searchParams.get('ssl-mode') ?? upstream.searchParams.get('sslmode') ?? '').toUpperCase()
   const ssl = upstream.searchParams.get('ssl')
+  const host = decodeURIComponent(upstream.hostname) || 'localhost'
   return {
-    host: decodeURIComponent(upstream.hostname) || 'localhost',
+    host,
     port: Number(upstream.port || 3306),
     user: decodeURIComponent(upstream.username),
     password: decodeURIComponent(upstream.password),
@@ -25,12 +36,23 @@ export function config(upstream: URL): mysql.ConnectionOptions {
     supportBigNumbers: true,
     bigNumberStrings: true,
     dateStrings: true,
+    allowPublicKeyRetrieval: LOOPBACK.test(host) || upstream.searchParams.get('allowPublicKeyRetrieval') === 'true',
     ...(mode && mode !== 'DISABLED' && mode !== 'PREFERRED'
       ? { ssl: { rejectUnauthorized: mode === 'VERIFY_CA' || mode === 'VERIFY_IDENTITY' } }
       : ssl === 'true'
         ? { ssl: { rejectUnauthorized: true } }
         : {}),
   }
+}
+
+/** Why a connection failed, in words for whoever wrote the connection string: mysql2's name its own options. */
+export function reason(error: unknown): string {
+  const { code, message } = error as { code?: string; message: string }
+  if (code !== 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') return message
+  return (
+    'this login needs TLS. Add ?ssl-mode=VERIFY_IDENTITY to the connection string, or ?ssl-mode=REQUIRED, which does not ' +
+    "check the server's certificate. On a network you trust, ?allowPublicKeyRetrieval=true logs in without TLS"
+  )
 }
 
 /** What a statement returned: its columns and rows, each value as the server's text bytes; or an OK. */
