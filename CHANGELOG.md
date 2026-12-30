@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Sosie installs mysql2 3.25.0 and the MongoDB driver 7.9.0 at least, the first versions without their published security
+  advisories.
+
 ## 0.8.0, 28 December 2026
 
 Easier to start with. Somebody who had never seen Sosie tried it, and this release answers what stopped them. Nothing in

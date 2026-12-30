@@ -43,6 +43,6 @@
   "dependencies": {
     "@guanmingchiu/sqlparser-ts": "0.63.0",
     "@sosie/core": "0.8.0",
-    "mysql2": "^3.24.6"
+    "mysql2": "^3.25.0"
   }
 }
