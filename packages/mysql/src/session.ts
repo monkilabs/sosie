@@ -25,7 +25,7 @@ import { fakeRow, planColumns } from './results.js'
 import { constSubstitutions, substitute, type Substitution } from './rewrite.js'
 import type { Catalog } from './schema.js'
 import { splitStatements } from './split.js'
-import { Upstream, type Result, type UpstreamError } from './upstream.js'
+import { reason, Upstream, type Result, type UpstreamError } from './upstream.js'
 
 export interface SessionContext {
   upstream: URL
@@ -120,7 +120,7 @@ export class Session {
         if (await this.#command(packet.payload)) break
       }
     } catch (error) {
-      this.ctx.log(`Upstream session ended: ${(error as Error).message}`)
+      this.ctx.log(`Upstream session ended: ${reason(error)}`)
       this.#write(err(2013, 'HY000', 'The upstream session ended.'))
     } finally {
       await this.#up?.end().catch(() => {})
@@ -145,7 +145,7 @@ export class Session {
     try {
       this.#up = await Upstream.open(this.ctx.upstream, this.#limits)
     } catch (error) {
-      this.ctx.log(`Cannot open an upstream session: ${(error as Error).message}`)
+      this.ctx.log(`Cannot open an upstream session: ${reason(error)}`)
       this.#write(err(2003, 'HY000', UNREACHABLE))
       return false
     }

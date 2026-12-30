@@ -8,8 +8,11 @@
   `?allowPublicKeyRetrieval=true` on a network you trust.
 - MySQL: a prepared statement is closed on your server again as soon as Sosie has read what it returns. With mysql2 3.25,
   from 29 November, each stayed open until the client disconnected, and MySQL caps them for the whole server.
-- Sosie installs mysql2 3.25.0 and the MongoDB driver 7.9.0 at least, the first versions without their published security
-  advisories.
+- MySQL: `?ssl-mode=VERIFY_IDENTITY` compares the server's name with the certificate's. Before, it took any certificate
+  this machine trusts, as `VERIFY_CA` does, whoever's it was. A connection that names another server than the certificate
+  now fails, and so does one to an IP address: use the server's name.
+- MySQL: a server at an IPv6 address, such as `[::1]`, is found.
+- Sosie installs mysql2 3.26.0 and the MongoDB driver 7.9.0 at least, both without a published security advisory.
 
 ## 0.8.0, 28 December 2026
 

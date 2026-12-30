@@ -1,3 +1,4 @@
+import { isIP, isIPv4 } from 'node:net'
 import mysql from 'mysql2'
 import type { Column } from './protocol.js'
 
@@ -9,8 +10,8 @@ export interface UpstreamOptions {
 /** Modes that change how MySQL reads a statement's text: Sosie's parser reads it as MySQL does without them. */
 const LEXICAL_MODES = new Set(['ANSI_QUOTES', 'NO_BACKSLASH_ESCAPES', 'PIPES_AS_CONCAT', 'ANSI', 'IGNORE_SPACE', 'HIGH_NOT_PRECEDENCE'])
 
-/** This machine's own names and addresses. */
-const LOOPBACK = /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[?::1\]?)$/i
+/** Whether a name or address is this machine's own. */
+const loopback = (host: string) => host.toLowerCase() === 'localhost' || host === '::1' || (isIPv4(host) && host.startsWith('127.'))
 
 /**
  * mysql2's options from the connection string: TLS when it asks for it, never a password in an argument.
@@ -23,7 +24,12 @@ const LOOPBACK = /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[?::1\]?)$/i
 export function config(upstream: URL): mysql.ConnectionOptions {
   const mode = (upstream.searchParams.get('ssl-mode') ?? upstream.searchParams.get('sslmode') ?? '').toUpperCase()
   const ssl = upstream.searchParams.get('ssl')
-  const host = decodeURIComponent(upstream.hostname) || 'localhost'
+  // An IPv6 address stands in brackets in a URL, and nowhere else.
+  const host = decodeURIComponent(upstream.hostname).replace(/^\[(.*)\]$/, '$1') || 'localhost'
+  // mysql2 would compare the certificate with "localhost" instead of the address, and fail with that name.
+  if (mode === 'VERIFY_IDENTITY' && isIP(host)) {
+    throw new Error("ssl-mode=VERIFY_IDENTITY compares the certificate with the server's name: give its name, not its address, or use VERIFY_CA")
+  }
   return {
     host,
     port: Number(upstream.port || 3306),
@@ -36,9 +42,10 @@ export function config(upstream: URL): mysql.ConnectionOptions {
     supportBigNumbers: true,
     bigNumberStrings: true,
     dateStrings: true,
-    allowPublicKeyRetrieval: LOOPBACK.test(host) || upstream.searchParams.get('allowPublicKeyRetrieval') === 'true',
+    allowPublicKeyRetrieval: loopback(host) || upstream.searchParams.get('allowPublicKeyRetrieval') === 'true',
     ...(mode && mode !== 'DISABLED' && mode !== 'PREFERRED'
-      ? { ssl: { rejectUnauthorized: mode === 'VERIFY_CA' || mode === 'VERIFY_IDENTITY' } }
+      ? // rejectUnauthorized takes any trusted certificate, whoever's it is: verifyIdentity compares the name on it.
+        { ssl: { rejectUnauthorized: mode === 'VERIFY_CA' || mode === 'VERIFY_IDENTITY', verifyIdentity: mode === 'VERIFY_IDENTITY' } }
       : ssl === 'true'
         ? { ssl: { rejectUnauthorized: true } }
         : {}),

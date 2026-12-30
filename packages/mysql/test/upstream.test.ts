@@ -10,7 +10,7 @@ describe('the login without TLS', () => {
     expect(allowed(`mysql://reader:secret@${host}:3306/app`)).toBe(true)
   })
 
-  it.each(['db.internal', '10.0.0.5', '127.0.0.1.example.com', 'localhost.example.com', '1127.0.0.1x', '[::2]'])(
+  it.each(['db.internal', '10.0.0.5', '127.0.0.1.example.com', 'localhost.example.com', '127.999.0.1', '[::2]'])(
     'does not ask %s for it, across a network',
     (host) => {
       expect(allowed(`mysql://reader:secret@${host}:3306/app`)).toBe(false)
@@ -21,6 +21,32 @@ describe('the login without TLS', () => {
   it('asks any server for it when the connection string says so', () => {
     expect(allowed('mysql://reader:secret@db.internal:3306/app?allowPublicKeyRetrieval=true')).toBe(true)
   })
+})
+
+describe('ssl-mode', () => {
+  const ssl = (query: string, host = 'db.internal') => config(new URL(`mysql://reader:secret@${host}:3306/app${query}`)).ssl
+
+  it.each([
+    ['REQUIRED', { rejectUnauthorized: false, verifyIdentity: false }],
+    ['VERIFY_CA', { rejectUnauthorized: true, verifyIdentity: false }],
+    ['VERIFY_IDENTITY', { rejectUnauthorized: true, verifyIdentity: true }],
+    ['verify_identity', { rejectUnauthorized: true, verifyIdentity: true }],
+  ])('%s checks what it says of the certificate', (mode, expected) => {
+    expect(ssl(`?ssl-mode=${mode}`)).toEqual(expected)
+  })
+
+  it('is no TLS when absent, DISABLED or PREFERRED', () => {
+    for (const query of ['', '?ssl-mode=DISABLED', '?ssl-mode=PREFERRED']) expect(ssl(query)).toBeUndefined()
+  })
+
+  it.each(['10.0.0.5', '127.0.0.1', '[::1]'])('refuses VERIFY_IDENTITY to an address, %s, which no name can be compared with', (host) => {
+    expect(() => ssl('?ssl-mode=VERIFY_IDENTITY', host)).toThrow("give its name, not its address, or use VERIFY_CA")
+    expect(ssl('?ssl-mode=VERIFY_CA', host)).toBeDefined()
+  })
+})
+
+it('gives the driver an IPv6 address without its brackets', () => {
+  expect(config(new URL('mysql://reader:secret@[::1]:3306/app')).host).toBe('::1')
 })
 
 describe('a server that wants the whole login', () => {

@@ -18,8 +18,8 @@ Current versions as of October 2026.
 | Postgres source: upstream | [`pg`](https://github.com/brianc/node-postgres) 8.23 connects (TLS, passwords, SCRAM); Sosie then drives its connection message by message |
 | Postgres source: SQL | [`pgsql-parser`](https://github.com/constructive-io/pgsql-parser) 18: Postgres's own parser compiled to WebAssembly, parse and print |
 | GraphQL source | [`graphql`](https://github.com/graphql/graphql-js) 17: parsing, validation and introspection, as the API's own server does them |
-| MySQL source: upstream | [`mysql2`](https://github.com/sidorares/node-mysql2) 3.24, each value read as the server's text bytes |
-| MongoDB source: upstream | [`mongodb`](https://github.com/mongodb/node-mongodb-native) 7.8, the official driver; [`bson`](https://github.com/mongodb/js-bson) 7.3, each value read in its own BSON type |
+| MySQL source: upstream | [`mysql2`](https://github.com/sidorares/node-mysql2) 3.27, each value read as the server's text bytes |
+| MongoDB source: upstream | [`mongodb`](https://github.com/mongodb/node-mongodb-native) 7.10, the official driver; [`bson`](https://github.com/mongodb/js-bson) 7.4, each value read in its own BSON type |
 | SQL Server source: TDS | Sosie's own, both sides: the server side for clients and the client side upstream, with TDS's TLS (TLS 1.2 inside PRELOGIN packets, or TDS 8's TLS first), about 2,600 lines. The endpoint's certificate is DER that `certificate.ts` writes and `node:crypto` signs |
 | SQL Server source: SQL | The same sqlparser, its T-SQL dialect |
 | MySQL source: SQL | [`@guanmingchiu/sqlparser-ts`](https://github.com/guan404ming/sqlparser-ts) 0.63, pinned: the MySQL dialect of [sqlparser](https://github.com/apache/datafusion-sqlparser-rs) compiled to WebAssembly, which reads executable comments and joins adjacent strings as MySQL does |
@@ -1103,7 +1103,8 @@ upstream as the client wrote it.
 
 For MySQL 8.0 and later; 8.4 LTS and 9 are tested. MariaDB is refused at start-up, for now. Its `upstream` is
 `mysql://user:password@host:3306/database`, its database named; `?ssl-mode=REQUIRED`, `VERIFY_CA` or
-`VERIFY_IDENTITY` makes the session upstream use TLS. Without TLS, `caching_sha2_password` may need the server's public
+`VERIFY_IDENTITY` makes the session upstream use TLS: encrypted only; with a certificate this machine trusts; or with one
+that also names the server, which takes the server's name in the string and not its address. Without TLS, `caching_sha2_password` may need the server's public
 key, which somebody between could replace by their own to read the password: Sosie asks for it from a server on this
 machine only, or with `?allowPublicKeyRetrieval=true`, and else says how to connect.
 
