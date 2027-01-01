@@ -139,6 +139,7 @@ export function describe(schema: Schema, passing: string[], only?: string, stric
     note: NOTE,
     entities: entities.map((entity) => ({
       entity: entity.id,
+      ...(entity.note && { note: entity.note }),
       fields: entity.fields.map((field) => ({
         field: field.name,
         type: typeName(field.type),

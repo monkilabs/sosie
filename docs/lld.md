@@ -271,11 +271,20 @@ export interface Faker {
 
 export interface RequestScope {
   /** The real value behind a fake, in the domain of the field it is compared with, or unique overall. */
-  lookup(fake: string, near?: Field): string | undefined
+  lookup(fake: string, near?: Field, how?: Lookup): string | undefined
+  /** A JSON document compared with a json field, or with a path of one: each fake in it turned back where it stands. */
+  lookupJson(text: string, near: Field): string | undefined
+  /** Text of the query's own, compared with nothing (a CASE's label): a computed value equal to one is not looked for by scan. */
+  own?: ReadonlySet<string>
   /** Whether this request turned a fake into this real value: an answer that holds it is echoing it. */
   turnedBack(real: string): boolean
   /** Substituted real values back to their fakes; quoted text, and words with a digit, the client did not send masked. */
   scrub(text: string): string
+}
+
+export interface Lookup {
+  ignoreCase?: boolean            // the query ignores case: the fake is tried as written, then however it is cased
+  as?: (real: string) => string   // the real value as the query needs it: lower-cased, or escaped for LIKE
 }
 ```
 
@@ -284,7 +293,7 @@ thing rules, domains and fakers see:
 
 ```ts
 export interface Schema { entities: Entity[] }
-export interface Entity { id: string; name: string; fields: Field[] }
+export interface Entity { id: string; name: string; fields: Field[]; note?: string }  // note: what describe says of it
 export interface Field {
   id: string                  // 'users.email': the name rules use
   name: string                // 'email': picks a realistic format
@@ -421,6 +430,8 @@ pass:
   - countries.*
 format:
   users.handle: username
+references:
+  sessions.account: users.id
 
 sources:
   shop:
@@ -456,6 +467,7 @@ sources:
 | `timeout` | the top, or a source | 30 | Seconds a statement, a command or a request may run upstream, from 1 to 3600. `request` and `graphql` wait 50 s at most either way, less than MCP clients wait for a tool; `query`, `find` and `aggregate` wait the source's `timeout` |
 | `pass` | the top, or a source | none | Fields whose values pass unchanged |
 | `format` | the top, or a source | none | Formats for fields Sosie cannot tell from their names |
+| `references` | the top, or a source | none | Fields that hold another field's values, where the source does not say so: `sessions.account: users.id` |
 
 **Variables.** `${NAME}` (letters, digits and `_`) is read from the environment of the terminal Sosie starts in; one
 not set, or empty, is asked for at a hidden prompt, by its name, or without a terminal named in an error, every one
@@ -529,6 +541,18 @@ Nor can what names no entity, as an API's error body (`*.error`), or Sosie's own
 words for an API's (`$path`, `$query.value`): a source that learns its fields
 keeps a rule it has not met yet, but never one of these.
 
+`references` says what a foreign key would: the field on the left holds the values of the one on the right, and fakes in
+its domain. It wins over a reference guessed from a name, and one that contradicts the source's own is an error. So is
+one to the field itself or in a circle, one between kinds that share no fakes (a boolean, an enum and bytes are not
+drawn and kept; a number column cannot hold a text's fakes), one beside a `format`, and one where only one of the two
+passes: a reference never lets a value pass. `describe` shows it as it shows the source's.
+
+`format` and the left of `references` also take a path into a json column, the keys after its id
+(`users.profile.work.name`, a list adding nothing): they hold for the leaves there, in the whole document and in a path
+into it alike. A path may reference a column or another path, and both paths then fake in the domain of the second's id;
+a column references no path. What is inside a json column cannot pass alone. A view's column is its table's, so a rule on
+either holds for both.
+
 Field ids carry no source's name: two sources with a `users` table share its domains, so a person is one fake in
 both, and a source added to `sosie.yml` never changes another's fakes. A rule at the top holds for both.
 
@@ -556,7 +580,7 @@ A domain is the set of real values that share fakes. For a field:
 1. Listed under `pass`: no domain, the value passes.
 2. An `objectid`: the domain `objectid`, shared by every field that holds one,
    so a reference to a document (`orders.userId`) is the fake of its `_id`.
-3. It shares another field's values (`references`): that field's domain, so
+3. It shares another field's values (`references`, the source's or `sosie.yml`'s): that field's domain, so
    `orders.user_id` fakes like `users.id`, and a view's `email` like its
    table's. Its fakes are drawn for the key's type, so a key of two characters
    stays two characters wherever it appears.
@@ -583,7 +607,7 @@ Values a query computes fake in `computed:<type>`.
 | `bits` | As many bits, each drawn; a single bit is a flag, flipped or not once per domain, as a boolean is |
 | `interval` | Another duration in the same form: each number another of as many digits, zero only for zero, minutes and seconds under 60 and the months of a year-month under 12; its words and signs kept, so every `IntervalStyle` reads it. `infinity` stays |
 | A value its type's faker cannot change (`''` or `-` in a field without a format, `NaN` and `Infinity` in a number, `infinity` in a date) | Itself: there is nothing in it to fake. A field with a format draws its fake whatever the value, so even `-` in a `city` becomes a city |
-| `json` | Same structure; each leaf faked by its JSON type, in the domain `field.$path`, or the format its key names (an `email` leaf shares `format:email`). Keys: in a json column, a key that looks like a word (`city`, `createdAt`, `address_line1`) stays, and any other (a name, an email, a code) is faked. A path into a json column (Postgres's `->`, `#>`, and the text of `->>` and `#>>`, each with constants; MySQL's `->` and `JSON_EXTRACT` with a path from `$` and no wildcard, and the text of `->>` and `JSON_UNQUOTE`) is the column's JSON from there: the field, with `at`, the path, so its keys follow the column's rule and its leaves get the domains they have in the whole document. In JSON a query builds (`json_object_agg`, `jsonb_build_object`, `row_to_json`), a key stays only when it names a column or the client wrote it in the query; keys made from values are faked. Anywhere, a key that holds a value the request turned back from a fake (`quillon`, `quillon_profile`, `QuillonSettings`) is faked, however it looks: an answer that holds it is echoing what the client sent |
+| `json` | Same structure; each leaf faked by its JSON type, in the domain `field.$path`, or the format its key names (an `email` leaf shares `format:email`), or as `sosie.yml` says of its path: a format, or the domain of the field it references. Keys: in a json column, a key that looks like a word (`city`, `createdAt`, `address_line1`) stays, and any other (a name, an email, a code) is faked. A path into a json column (Postgres's `->`, `#>`, and the text of `->>` and `#>>`, each with constants; MySQL's `->` and `JSON_EXTRACT` with a path from `$` and no wildcard, and the text of `->>` and `JSON_UNQUOTE`) is the column's JSON from there: the field, with `at`, the path, so its keys follow the column's rule and its leaves get the domains they have in the whole document. In JSON a query builds (`json_object_agg`, `jsonb_build_object`, `row_to_json`), a key stays only when it names a column or the client wrote it in the query; keys made from values are faked. Anywhere, a key that holds a value the request turned back from a fake (`quillon`, `quillon_profile`, `QuillonSettings`) is faked, however it looks: an answer that holds it is echoing what the client sent |
 | `array` | Each element faked in the field's domain |
 | `range` | Each bound faked as its type, in the field's domain, then put in order; brackets, infinite bounds and `empty` kept, so the database reads it as a range again |
 | `ip` | An address from a documentation range |
@@ -633,6 +657,7 @@ CREATE TABLE value (
   PRIMARY KEY (domain, mac)
 ) WITHOUT ROWID;
 CREATE INDEX value_fake ON value (fake, domain);
+CREATE INDEX value_fake_ci ON value (fake_ci, domain);  -- for a query that ignores case
 CREATE INDEX value_scan ON value (mac_ci) WHERE scannable = 1;
 -- Words a field's json document has for keys (`linkedin`), as scan compares them: structure, not looked for.
 CREATE TABLE word (mac_ci BLOB PRIMARY KEY) WITHOUT ROWID;
@@ -656,6 +681,7 @@ CREATE TABLE word (mac_ci BLOB PRIMARY KEY) WITHOUT ROWID;
 - **Lookup.** A fake compared with a field is looked up in that field's domain.
   A fake compared with something Sosie cannot place is used when it names
   exactly one real value across all domains, and otherwise left as written.
+  Where the query ignores case, a fake that is not found as written is looked up however it is cased.
 - **Several Sosies** share the store, for one upstream or several, and may
   start at the same moment: the key is written to a draft file and linked into
   place, so it is made once and whole; SQLite's WAL and a busy timeout
@@ -680,7 +706,9 @@ paths and query names are structure, and not looked for; nor is a JSON key a que
 (`paid`, a key of `json_object_agg(status, n)`), nor a real value that is a name in the
 schema (a category `Data` beside a column `data`), which every transcript of a query on it holds, nor one that is a
 word a field's json document has for a key (a network `LinkedIn`, beside a key `linkedin`), whichever Sosie met first:
-the store keeps those words' keyed hashes. A key of JSON a query built is the client's, and does not count. A key that
+the store keeps those words' keyed hashes. Nor is a computed value that is the query's own text, compared with nothing
+(a label in a `CASE`, which a source gives as the scope's `own`): whoever wrote it said it first. Read from a field, the
+same value is looked for. A key of JSON a query built is the client's, and does not count. A key that
 is no word (an email, a name) is looked for. When Sosie starts with a field under `pass`, the values it was faked with
 before, in its own domain, are no longer looked for; once it no longer passes, each is again as it is read. A real value that is
 a common word held as text rather than an enum (a role `admin`, a status
@@ -711,7 +739,7 @@ never read the wrong database without knowing.
 
 | Tool | From | Input | Returns |
 | --- | --- | --- | --- |
-| `describe` | core | `entity` (optional) | Each source by its name, kind and address, with its entities, fields, types, keys, references, and which fields pass |
+| `describe` | core | `entity` (optional) | Each source by its name, kind and address, with its entities, fields, types, keys, references, which fields pass, and an entity's `note` (rows the upstream hides from the login) |
 | `query` | Postgres, MySQL | `sql` | Up to 200 rows per statement as JSON, the row count, and any notice (MySQL: its warnings, Sosie's notes among them); every value a consistent fake |
 | `find` | MongoDB | `collection`; `filter`, `projection`, `sort`, `limit` as JSON or Extended JSON (optional) | Up to 200 documents as relaxed Extended JSON, a 64-bit integer past 2^53 kept whole |
 | `aggregate` | MongoDB | `collection`, `pipeline` as a JSON array | Up to 200 documents, as `find` |
@@ -866,11 +894,22 @@ settings in the connection string itself (`statement_timeout`,
 `client_encoding`, `replication` and the like), which Postgres would apply
 after Sosie's, are dropped.
 
+**TLS.** pg connects without it unless the connection string asks (`sslmode`, `ssl`, `sslrootcert` and the like) or
+`PGSSLMODE` does, and says nothing. What crosses there is real, so to another machine (any host but `localhost`,
+127.0.0.0/8, `::1` and a socket's folder), where neither says, the first connection asks for TLS. It does not check the
+certificate, as many providers sign their own: `sslmode=verify-full` does. Only where the server answers that it has no
+TLS does it connect without, with a warning at start; any other failure is an error that names `sslmode=disable`. The
+sessions after it do as the first one did, so nobody between can have a later one sent in the clear by answering for
+the server. A certificate this machine does not trust is an error that names `sslrootcert`.
+
 At start, the terminal is told what of the login would mislead: a superuser or replication login, a login that can
-write, and row security. A table with row security on and no policy shows a login subject to it no row at all (common
+write, and row security. A table with row security on and no policy that lets the login read (a permissive one, for
+`SELECT` or for all, given to everyone or to a role it is in) shows it no row at all (common
 where an app reads with a role or key that bypasses it, as on Supabase): its answers would look like an empty
-table, so Sosie says how many such tables there are, and how many show only the rows their policies allow. The owner,
-a superuser and a login with `BYPASSRLS` are not subject to it.
+table, so Sosie names such tables, and those that show only the rows their policies allow. The owner,
+a superuser and a login with `BYPASSRLS` are not subject to it. The client is told too, as an agent does not see the
+terminal: a `NOTICE` before the first answer of its session that reads such a table, and the table's `note` in
+`describe`, which also says of a table that the login may not read it.
 
 A simple query is run upstream with the extended protocol, statement by
 statement, executing at most `max-rows` + 1 rows: a result cut at the cap
@@ -966,6 +1005,14 @@ the inner `users` is the table. A relation named without a schema is a catalog o
 of that name and no user table shares it; an alias that renames columns
 (`users AS u(a, b)`) makes Sosie place none of its columns.
 
+**Which column a name means** decides how a path into a json column, and what is compared with a column, is faked. It is
+read as Postgres reads it: in the nearest query that has the name, and there in one relation alone. A join with an alias
+hides the relations in it; a name that `USING` or `NATURAL` merges, or that a relation Sosie does not know may hold, is
+placed nowhere; a subquery in a `FROM` sees its neighbours only with `LATERAL`. A table named without its schema is the
+first of that name along `search_path`, as the login's sessions start with it. Once the client may have changed that (`SET`,
+`set_config`, a function of the database's own), a column of such a table is no longer one that passes, in statements
+prepared before as well.
+
 **Catalog-only reads** touch no user table and run no user-defined code (a
 function, operator or type, which could read one), and read no setting that
 code may have written (custom settings, `application_name`): `\d` in psql, ORMs
@@ -977,8 +1024,18 @@ table other than a system catalog is still faked.
 
 Constants and parameters compared by equality (`=`, `<>`, `IN`, `= ANY`, `IS
 DISTINCT FROM`) are looked up, with the column on the other side when the
-statement names one: through aliases, schemas and enclosing queries. A column
-of a catalog is left alone. `LIMIT`, `OFFSET` and other constants are never
+statement names one: through aliases, schemas, subqueries, CTEs and enclosing queries. A column
+of a catalog is left alone, and so is a number compared with a count. Looked up too, each as it is compared:
+
+- beside `lower(…)` or `upper(…)` of a column, or of a path's text, however the fake is cased, and the real value folded
+  the same way; a fake that `SELECT lower(email)` itself showed is a computed one, used when it names one real value;
+- the pattern of `LIKE` and `ILIKE` when it is a whole fake, with a `%` before it, after it, both or neither: its real
+  value is escaped, so a `%` or `_` in it matches itself. A part of a fake stays as written;
+- a path's text (`profile->>'email' = '…'`) in the domain its leaf has;
+- a document (`profile @> '{…}'`, `profile->'address' = '{…}'`), each leaf and each faked key in it where it stands; and
+  the items of a list (`tags @> '{…}'`, `'…' = ANY(tags)`).
+
+`LIMIT`, `OFFSET` and other constants are never
 looked up. A real value found replaces the fake, and the statement is printed
 back to SQL; a statement with nothing to replace goes upstream exactly as the
 client wrote it. Booleans and enum labels are turned back by their domain's
@@ -998,13 +1055,17 @@ views.
 | A table column | `Faker.value` with its field |
 | A column only cast to another type, named in full from a table named in full (`"public"."users"."role"::text`, as Prisma selects enums) | `Faker.value` with its field. A shorter name could mean another column (`search_path`, an alias's column list), so it is computed |
 | A constant the client wrote (`SELECT 1 FROM users`) | Unchanged |
+| Postgres's own `jsonb_typeof(…)` and `json_typeof(…)` | Unchanged: the kind of a value, which the document's structure shows |
 | A column of a system catalog | Unchanged |
 | A column of a table Sosie knows, in a statement the guard took for catalog-only | `Faker.value` with its field: Postgres's word wins |
 | A column of a table Sosie does not know | `Faker.computed` with its type |
-| Postgres's own `count(…)`, a bigint, over rows that come from tables | Unchanged: it holds no value from a row. A count over rows a value made (any set-returning function in the catalog, such as `generate_series`, `unnest` or `ts_parse`; a recursive CTE; user code) is faked |
-| A column of `UNION`, `INTERSECT` or `EXCEPT` | `Faker.computed` with its type: Postgres reports no source for it, and the arms differ |
+| Postgres's own `count(…)` over rows that come from tables, handed on by a subquery, a CTE, `coalesce` with a constant, or a cast to a built-in number or text | Unchanged: it holds no value from a row. A count over rows a value made (any set-returning function in the catalog, such as `generate_series`, `unnest` or `ts_parse`; a recursive CTE; `TABLESAMPLE`; a `LIMIT`, an `OFFSET` or a window's frame read from a row; user code) is faked, and so is anything a query computes from a count |
+| A column of `UNION`, `INTERSECT` or `EXCEPT` | `Faker.computed` with its type, as Postgres reports no source for it and the arms differ; unchanged where both arms have a count or a constant in its place |
 | Anything else a query computes | `Faker.computed` with the type of its OID, read from `pg_type` at start-up: a domain as its base type, an array of an enum (`array_agg(role)`) as one |
 | From a catalog-only read | Unchanged |
+
+What the guard makes of a select list is matched to the result by place, and by name where the query says it: a result
+with other columns than the list (a `*` over a table changed since the start) is faked by type throughout.
 
 Postgres reports some settings when they change (ParameterStatus). Those it checks the values of (encodings, date
 styles, the time zone, versions, flags) are relayed as they are. Any other (`application_name`, `search_path`) is
@@ -1079,6 +1140,8 @@ upstream as the client wrote it.
   or `BETWEEN` compare them.
 - `LIKE` and other partial matches filter the real values, so a piece of a fake
   finds nothing.
+- A fake in a document or a pattern the query builds (`jsonb_build_object('email', '…')`, `'%' || '…'`) is used as
+  written.
 - A bare boolean condition (`WHERE active`) filters the real values while the
   fakes may show flipped ones; `active = true` is turned back.
 - A value Sosie never showed is used as written, so it filters on the real
@@ -2067,6 +2130,9 @@ source learns. Format domains make a person's email the same fake from the datab
   `NaN`, `infinity`); and functions that write, or raise row values. A read-only role reads it, as a developer
   would set up. Every output and error is searched for each canary; any match
   fails the run.
+- **Postgres's TLS.** `test/e2e/tls.test.ts` puts a relay in front of the test database, on an address that is not this
+  machine's loopback, which takes TLS, says that it has none, or answers with neither: each session's way upstream,
+  the warning, and each error are checked.
 - **Consistency.** Joins through faked keys match; views and their tables
   agree; lookups by a fake in literals, parameters, `IN` lists and arrays find
   their rows; the same fakes come back in the next session.

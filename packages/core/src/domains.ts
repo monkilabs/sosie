@@ -20,7 +20,8 @@ const PASS: FieldPlan = { domain: null, unique: false }
 /**
  * Which domain each field's values fake in:
  * 1. listed under `pass`: none, the value passes;
- * 2. it shares another field's values: that field's domain, so orders.user_id fakes like users.id;
+ * 2. it shares another field's values, by the upstream's word or sosie.yml's: that field's domain, so orders.user_id
+ *    fakes like users.id;
  * 3. its format is personal: the format's domain, so one person's email is one fake everywhere;
  * 4. otherwise its own id.
  * Fields a source learns as values come (an API without a schema) are planned the same way, when first met.
@@ -31,6 +32,8 @@ export function planner(schema: Schema, rules: Rules): (field: Field) => FieldPl
   const entityOf = (id: string) => id.slice(0, id.lastIndexOf('.'))
   const passes = (id: string) => rules.pass.has(id) || rules.pass.has(`${entityOf(id)}.*`)
 
+  const shares = (field: Field) => rules.references.get(field.id) ?? field.references
+
   const plans = new Map<string, FieldPlan>()
   const resolve = (field: Field, entity: Pick<Entity, 'name'>, seen: Set<string>, learned: boolean): FieldPlan => {
     const cached = plans.get(field.id)
@@ -40,15 +43,16 @@ export function planner(schema: Schema, rules: Rules): (field: Field) => FieldPl
     // An ObjectId names one document of one collection, wherever it is held: every field that holds one shares one
     // domain, so a reference to a document (orders.userId) is the fake of its _id.
     else if (field.type.kind === 'objectid') plan = { domain: 'objectid', unique: true, type: field.type }
-    else if (field.references && !seen.has(field.references)) {
-      const target = known.get(field.references)
+    else if (shares(field) && !seen.has(shares(field)!)) {
+      const reference = shares(field)!
+      const target = known.get(reference)
       plan = target
         ? resolve(target.field, target.entity, new Set(seen).add(field.id), false)
-        : passes(field.references)
+        : passes(reference)
           ? PASS
-          : { domain: field.references, unique: true }
-      // A guess from a name may be wrong: it never lets a value pass.
-      if (field.guessed && plan.domain === null) plan = { domain: field.references, unique: true }
+          : { domain: reference, unique: true }
+      // A guess from a name may be wrong, and only `pass` says what passes: neither lets a value pass.
+      if ((field.guessed || rules.references.has(field.id)) && plan.domain === null) plan = { domain: reference, unique: true }
     } else {
       const given = field.format && (FORMATS as readonly string[]).includes(field.format) ? (field.format as Format) : undefined
       const format = rules.format.get(field.id) ?? given ?? (field.type.kind === 'string' ? formatByName(field, entity) : undefined)
@@ -70,4 +74,18 @@ export function planner(schema: Schema, rules: Rules): (field: Field) => FieldPl
 export function planFields(schema: Schema, rules: Rules): Map<string, FieldPlan> {
   const plan = planner(schema, rules)
   return new Map(schema.entities.flatMap((e) => e.fields.map((f) => [f.id, plan(f)] as const)))
+}
+
+/** The schema with the references sosie.yml gives, for `describe`: an agent then knows which fields join. */
+export function withReferences(schema: Schema, rules: Pick<Rules, 'references'>): Schema {
+  if (!rules.references.size) return schema
+  return {
+    entities: schema.entities.map((entity) => ({
+      ...entity,
+      fields: entity.fields.map((field) => {
+        const references = rules.references.get(field.id)
+        return references ? { ...field, references } : field
+      }),
+    })),
+  }
 }

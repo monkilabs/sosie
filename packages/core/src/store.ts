@@ -59,6 +59,7 @@ export class Store {
   readonly #insert: StatementSync
   readonly #byFake: StatementSync
   readonly #byFakeIn: StatementSync
+  readonly #byFakeCi: StatementSync
   readonly #word: StatementSync
   readonly #unscan: StatementSync
   readonly #rescan: StatementSync
@@ -78,6 +79,7 @@ export class Store {
     )
     this.#byFake = db.prepare('SELECT sealed FROM value WHERE fake = ?')
     this.#byFakeIn = db.prepare('SELECT sealed FROM value WHERE fake = ? AND domain = ? ORDER BY mac')
+    this.#byFakeCi = db.prepare('SELECT fake, domain, sealed FROM value WHERE fake_ci = ? AND (? IS NULL OR domain = ?) ORDER BY domain, mac')
     this.#word = db.prepare('INSERT OR IGNORE INTO word (mac_ci) VALUES (?)')
     this.#unscan = db.prepare('UPDATE value SET scannable = 0 WHERE domain = ? AND scannable = 1')
     this.#rescan = db.prepare('UPDATE value SET mac_ci = ?, scannable = 1 WHERE domain = ? AND mac = ?')
@@ -121,6 +123,7 @@ export class Store {
         PRIMARY KEY (domain, mac)
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS value_fake ON value (fake, domain);
+      CREATE INDEX IF NOT EXISTS value_fake_ci ON value (fake_ci, domain);
       CREATE INDEX IF NOT EXISTS value_scan ON value (mac_ci) WHERE scannable = 1;
       -- Words a json document has for keys, by keyed hash: structure, which sosie scan does not look for.
       CREATE TABLE IF NOT EXISTS word (mac_ci BLOB PRIMARY KEY) WITHOUT ROWID;
@@ -144,7 +147,8 @@ export class Store {
 
   /** The fake of a real value in a domain: the stored one, or a new one drawn and stored. */
   fake(domain: string, real: string, allocation: Allocation, draw: Draw): string {
-    const cacheKey = `${domain}\0${real}`
+    // Once per way it is asked for: a value kept as the client's own words is looked for from the first time it is not.
+    const cacheKey = `${allocation.scannable ? 1 : 0}\0${domain}\0${real}`
     const cached = this.#cache.get(cacheKey)
     if (cached !== undefined) return cached
 
@@ -162,8 +166,13 @@ export class Store {
     return fake
   }
 
-  /** The distinct real values a fake stands for, in one domain or in all. */
-  reals(fake: string, domain?: string): string[] {
+  /** The distinct real values a fake stands for, in one domain or in all; `ignoreCase`, however the fake is cased. */
+  reals(fake: string, domain?: string, { ignoreCase = false } = {}): string[] {
+    if (ignoreCase) {
+      const rows = this.#byFakeCi.all(normalize(fake, domain), domain ?? null, domain ?? null) as { fake: string; sealed: Uint8Array }[]
+      const lower = fake.toLowerCase()
+      return [...new Set(rows.filter((r) => r.fake.toLowerCase() === lower).map((r) => this.#unseal(r.sealed)))]
+    }
     const rows = (domain === undefined ? this.#byFake.all(fake) : this.#byFakeIn.all(fake, domain)) as {
       sealed: Uint8Array
     }[]

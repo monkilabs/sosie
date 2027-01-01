@@ -75,6 +75,10 @@ describe('the mapping store', () => {
     expect(store.reals('7', 'totals').sort()).toEqual(['x', 'y'])
     expect(store.reals('taken').sort()).toEqual(['a', 'c'])
     expect(store.reals('taken', 'keys')).toEqual(['a'])
+    // However it is cased, only where the query compares it so.
+    expect(store.reals('TAKEN', 'keys')).toEqual([])
+    expect(store.reals('TAKEN', 'keys', { ignoreCase: true })).toEqual(['a'])
+    expect(store.reals('Taken', undefined, { ignoreCase: true }).sort()).toEqual(['a', 'c'])
   })
 
   it('derives seeds from its key: the same value, the same seed; another store, another', () => {

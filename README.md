@@ -102,7 +102,7 @@ A second database or an API goes under `sources` too. A person is the same fake 
 - **After a migration, start Sosie again.** It reads the tables once, at its start.
 - **Order and ranges follow the real values,** so a sorted list of fakes looks unsorted.
 - **`LIKE '%van%'` doesn't find fakes,** because it filters the real values.
-- **What a query computes is a fake too,** such as `sum(total)`. Only `count(…)` is real.
+- **What a query computes is a fake too,** such as `sum(total)`. Only a `count(…)` of your tables' rows is real.
 - **JSON that a query builds is faked by itself.** An `id` inside `json_agg(…)` points at somebody else than the column `id`. Select the columns instead.
 - **Writes and `EXPLAIN` are refused.** A query plan would show real values.
 

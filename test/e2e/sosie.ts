@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createFaker, loadRules, Store, storeDir } from '@sosie/core'
+import { createFaker, loadRules, Store, storeDir, type Schema } from '@sosie/core'
 import { postgres } from '@sosie/postgres'
 import pg from 'pg'
 import { inject } from 'vitest'
@@ -9,6 +9,7 @@ import { inject } from 'vitest'
 export interface Started {
   address: string
   warnings: string[]
+  schema: Schema
   home: string
   store: Store
   client(): Promise<pg.Client>
@@ -30,6 +31,7 @@ export async function startSosie({
   return {
     address: endpoint.address,
     warnings: connection.warnings,
+    schema: connection.schema,
     home,
     store,
     async client() {

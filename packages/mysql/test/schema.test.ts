@@ -94,7 +94,7 @@ describe('views', () => {
 })
 
 describe('turning fakes back', () => {
-  const scope = (map: Record<string, string>) => ({ lookup: (fake: string) => map[fake], turnedBack: () => false, scrub: (t: string) => t }) as RequestScope
+  const scope = (map: Record<string, string>) => ({ lookup: (fake: string) => map[fake], lookupJson: () => undefined, turnedBack: () => false, scrub: (t: string) => t }) as RequestScope
 
   it('replaces only the literals it turns back, where they are', () => {
     const sql = "SELECT * FROM users WHERE email = 'fake@x.io' AND id = 9 AND note = 'keep'"

@@ -72,6 +72,28 @@ describe('reading the catalog', () => {
     })
   })
 
+  it('notes the tables whose rows do not all reach the login, for describe', () => {
+    const table = (oid: number, relname: string, more: object) => ({ oid, nspname: 'public', relname, relkind: 'r', parent: null, ...more })
+    const built = buildCatalog({
+      relations: [
+        table(1, 'open', { readable: true, policed: null }),
+        table(2, 'documents', { readable: true, policed: false }),
+        table(3, 'notes', { readable: true, policed: true }),
+        // One it may not read is an error when asked for, whatever its policies: nothing is hidden without a word.
+        table(4, 'drafts', { readable: false, policed: false }),
+      ],
+      columns: [], constraints: [], enums: new Map(), views: [], functions: [], operators: [], types: [], setReturning: [], system: [], writable: 0, admin: false,
+    })
+    expect(built.schema.entities.map((e) => [e.id, e.note])).toEqual([
+      ['open', undefined],
+      ['documents', expect.stringMatching(/^Row security hides every row of this table/)],
+      ['notes', expect.stringMatching(/^Row security shows Sosie's login only the rows its policies allow/)],
+      ['drafts', "Sosie's login may not read this table: a query on it is an error."],
+    ])
+    expect(built.rowSecurity).toEqual({ hidden: ['documents'], limited: ['notes'] })
+    expect(['open', 'documents', 'notes', 'drafts'].map((t) => built.relations.get(`public.${t}`)!.hidden)).toEqual([undefined, 'all', 'some', undefined])
+  })
+
   it('types computed values by their OID', () => {
     expect(typeByOid(25, catalog.enums)).toEqual({ kind: 'string' })
     expect(typeByOid(1007, catalog.enums)).toEqual({ kind: 'array', of: { kind: 'integer', bytes: 4 } })

@@ -20,6 +20,8 @@ export interface Entity {
   id: string
   name: string
   fields: Field[]
+  /** What whoever reads it should know, for `describe`: rows the upstream hides from Sosie's login. */
+  note?: string
 }
 
 export interface Field {
@@ -101,11 +103,29 @@ export interface RequestScope {
    * without it, a fake that names exactly one real value is used. Undefined
    * leaves the value as written.
    */
-  lookup(fake: string, near?: Field): string | undefined
+  lookup(fake: string, near?: Field, how?: Lookup): string | undefined
+  /**
+   * A JSON document the client compares with a json field, or with what is at a path of one (`data @> '{"city": "…"}'`),
+   * each fake in it turned back where it stands. Undefined when it holds none, or is no JSON.
+   */
+  lookupJson(text: string, near: Field): string | undefined
+  /**
+   * Text the client wrote in its query as its own, compared with nothing: a label in a CASE. A computed value equal to
+   * one is the client's words, which `sosie scan` does not look for. Set by a source that tells them apart.
+   */
+  own?: ReadonlySet<string>
   /** Whether this request turned a fake into this real value, ignoring case: an answer that holds it is echoing it. */
   turnedBack(real: string): boolean
   /** Text with every real value this request substituted turned back into its fake, and anything quoted the client did not send masked. */
   scrub(text: string): string
+}
+
+/** How a query compares a fake, where it is not by equality as written. */
+export interface Lookup {
+  /** The query ignores case (ILIKE, lower(email) = …): so does the lookup, after it has tried the fake as written. */
+  ignoreCase?: boolean
+  /** The real value as the query needs it: in lower case, or escaped for LIKE. */
+  as?: (real: string) => string
 }
 
 export interface SourceOptions {

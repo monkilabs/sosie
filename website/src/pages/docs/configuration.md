@@ -20,6 +20,8 @@ pass:
   - countries.*
 format:
   users.handle: username
+references:
+  sessions.account: users.id
 
 sources:
   shop:
@@ -58,6 +60,7 @@ your first source and writes one, as `npx @sosie/cli init` does.
 | `timeout` | the top, or a source | `30` | Seconds a statement, a command or a request may run upstream, from 1 to 3600. The MCP tools `request` and `graphql` wait 50 s at most either way; `query`, `find` and `aggregate` wait this long |
 | `pass` | the top, or a source | none | Fields whose values come back unchanged |
 | `format` | the top, or a source | none | Formats for fields Sosie cannot tell from their names |
+| `references` | the top, or a source | none | Fields that hold another field's values, where the source doesn't say so |
 
 A key a source cannot use is an error that says why: a Postgres source takes no `headers`.
 
@@ -131,6 +134,10 @@ terminal it asks nothing, and a new value needs a restart.
 | REST, without one | The entity its path names, singular, and the key: `user.email` |
 | GraphQL | `Type.field`: `User.email` |
 
+**Inside a JSON column**, `format` and `references` take the keys after the column's id:
+`users.profile.address.city`. A list adds nothing to it: `users.profile.work.company` is the `company` of every item of
+`work`.
+
 `entity.*` names every field of an entity. The MCP tool `describe` lists the fields each source has, and which pass.
 A field's id carries no source's name: two sources with a `users` table share its fakes, so a person is one fake in
 both, and adding a source never changes another's.
@@ -158,6 +165,31 @@ Gives a field a format its name does not say. The formats:
 
 Personal formats (email, phone, the names, street, city, postal code) share fakes across fields and sources: one person's
 email is the same fake wherever it appears. A source's own format for a field wins over the top's.
+
+### references
+
+Says that a field holds another field's values, so both show the same fakes and a join between them works. Sosie knows
+a database's foreign keys by itself. This is for what has none: an id kept as text, a key of another schema, or a copy
+inside a JSON column.
+
+```yaml
+references:
+  sessions.account: users.id
+  users.profile.address.city: users.city
+```
+
+Each line is `the field: the field whose values it holds`. Both hold text, or both the same kind of number, id, address
+or date; text may also reference any of the others. A place inside a JSON column may reference a column, or a place
+inside a JSON column; a column references a column only. Two fields that hold a name, a city or another
+[personal format](#format), such as a `full_name` and the `name` in a CV, need only that `format`:
+
+```yaml
+format:
+  users.profile.name: full_name
+```
+
+A reference never lets a value pass. List both fields under `pass`, or neither. A value that Sosie has faked before
+gets a new fake in the field that now references another.
 
 ### Checked at start-up
 

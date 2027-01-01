@@ -419,7 +419,7 @@ substituted; catalogs that store real values (such as `pg_stats`) are refused.
   Sosie cannot write in binary from its text (`regclass`, `money`, composites, ranges)
   is refused in binary, with an error that names it.
 - **Computed values.** A value a query computes (`length(email)`) has no
-  column, so it is faked by type, which can surprise. `count(...)` passes.
+  column, so it is faked by type, which can surprise. A `count(...)` of the tables' own rows passes.
 - **Real order.** Sorting and ranges run upstream, on the real values, so
   fakes come back in an order of their own.
 - **The store holds sealed real values** on the machine Sosie runs on. It is

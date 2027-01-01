@@ -15,6 +15,8 @@ export interface SessionContext {
   faker: Faker
   maxRows: number
   statementTimeout: number
+  /** Whether each session encrypts, as the first connection settled it. */
+  encrypt?: boolean
   /** A line for the terminal running Sosie, which may name the real host. */
   log: (line: string) => void
   /** A client asks to cancel the statement of the session with this key. */
@@ -81,6 +83,10 @@ export class Session {
   #lastSent = ''
   readonly #statements = new Map<string, Prepared>()
   readonly #portals = new Map<string, Portal>()
+  /** Tables whose hidden rows this client has been told of: once each. */
+  readonly #told = new Set<string>()
+  /** The client may have changed search_path: a table's name alone no longer says which table it is. */
+  #pathMoved = false
   #skipping = false
   /** Since the last Sync: Sosie refused something, or upstream reported an error. */
   #refused = false
@@ -129,7 +135,8 @@ export class Session {
       }
     }
     try {
-      this.#up = await Upstream.open(this.#ctx.upstream, { statementTimeout: this.#ctx.statementTimeout })
+      const { upstream, statementTimeout, encrypt } = this.#ctx
+      this.#up = await Upstream.open(upstream, { statementTimeout, ...(encrypt !== undefined && { encrypt }) })
     } catch (error) {
       this.#ctx.log(`Cannot open an upstream session: ${(error as Error).message}`)
       this.#write(backend.error({ severity: 'FATAL', code: '08006', message: FATAL_UNREACHABLE }))
@@ -357,9 +364,19 @@ export class Session {
   /** Check a statement and turn the fakes in it back into real values. */
   #prepare(stmt: Parsed['stmt'], sent: string): Prepared {
     this.#lastSent = sent
-    const analysis = analyze(stmt, this.#ctx.catalog, { statementTimeout: this.#ctx.statementTimeout })
+    const { catalog, faker, statementTimeout } = this.#ctx
+    const analysis = analyze(stmt, catalog, { statementTimeout, passes: (field) => faker.passes(field), ...(!this.#pathMoved && { path: catalog.path }) })
     if (analysis.refusal) this.#refuse(analysis.refusal)
-    const scope = this.#ctx.faker.request(sent)
+    if (analysis.movesPath) {
+      this.#pathMoved = true
+      // Postgres reads a statement prepared before, and this one when it runs again, by the new path: a field Sosie took
+      // a column for may be another table's, so none of them passes on its name.
+      for (const kept of [analysis, ...[...this.#statements.values()].map((s) => s.analysis)]) {
+        kept.targets = kept.targets?.map((t) => (typeof t === 'object' && faker.passes(t) ? 'other' : t))
+      }
+    }
+    const scope = faker.request(sent)
+    if (analysis.own) scope.own = analysis.own
     const changed = !analysis.catalogOnly && rewriteConsts(analysis, scope)
     return { sent, text: changed ? print(stmt) : sent, analysis, scope, paramTypes: [] }
   }
@@ -386,9 +403,22 @@ export class Session {
     })
   }
 
+  /** Row security leaves rows out without a word, and no rows would look like the data: said once for each table. */
+  #tellHidden({ hidden }: Analysis): void {
+    const fresh = (names: string[] = []) => names.filter((name) => !this.#told.has(name))
+    const tell = (names: string[], message: (tables: string) => string) => {
+      if (!names.length) return
+      for (const name of names) this.#told.add(name)
+      this.#write(backend.notice({ severity: 'NOTICE', code: '01000', message: message(names.join(', ')) }))
+    }
+    tell(fresh(hidden?.all), (tables) => `Row security hides every row of ${tables} from Sosie's login, so none is in this answer: it does not mean that there are none.`)
+    tell(fresh(hidden?.some), (tables) => `Row security shows Sosie's login only the rows its policies allow in ${tables}: this answer, counts included, leaves the rest out.`)
+  }
+
   /** Execute a portal upstream and relay its rows, faked, up to the row cap. */
   async #run(portal: Portal, name: string, maxRows: number, simple: boolean): Promise<void> {
     const command = portal.prepared.analysis.command
+    this.#tellHidden(portal.prepared.analysis)
     if (portal.capped) return this.#write(backend.commandComplete(`${command} 0`))
     const allowed = this.#ctx.maxRows - portal.returned
     const want = maxRows > 0 && maxRows <= allowed ? maxRows : allowed + 1

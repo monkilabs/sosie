@@ -72,6 +72,50 @@ describe('the core, through a source with no database', () => {
     expect(orders.map((o) => o.country)).toEqual(realOrders.map((o) => o.country))
   })
 
+  it('gives one person one fake where sosie.yml says that fields hold the same values', async () => {
+    const apart = await serve()
+    const before = apart.all().users[0]!
+    expect(JSON.parse(before.profile as string).address.city).not.toBe(before.city)
+    const rules = 'references:\n  orders.note: users.name\n  users.profile.address.city: users.city\n  users.profile.visits: users.id\nformat:\n  users.profile.nickname: username\n'
+    const { faker, all } = await serve(rules)
+    const { users } = all()
+    const field = (id: string) => data.schema.entities.flatMap((e) => e.fields).find((f) => f.id === id)!
+    expect(faker.value(CANARIES.name, field('orders.note'))).toBe(users[0]!.name)
+    const profile = JSON.parse(faker.value(JSON.stringify({ address: { city: CANARIES.city }, visits: 1, nickname: 'qv' }), field('users.profile')) as string)
+    expect(profile.address.city).toBe(users[0]!.city)
+    expect(String(profile.visits)).toBe(users[0]!.id)
+    expect(profile.nickname).not.toBe('qv')
+    // And found again by the fake, from either side.
+    const request = faker.request()
+    expect(request.lookup(users[0]!.name as string, field('orders.note'))).toBe(CANARIES.name)
+    expect(request.lookupJson(JSON.stringify({ address: { city: users[0]!.city } }), field('users.profile'))).toBe(JSON.stringify({ address: { city: CANARIES.city } }))
+  })
+
+  it('gives two places inside json documents one fake where sosie.yml says that they hold the same', async () => {
+    const profile = data.schema.entities.flatMap((e) => e.fields).find((f) => f.id === 'users.profile')!
+    const document = JSON.stringify({ links: { site: 'https://kim.example/cv', page: 'https://kim.example/cv' }, work: [{ url: 'https://kim.example/cv' }] })
+    const faked = async (rules: string) => {
+      const { faker } = await serve(rules)
+      const doc = JSON.parse(faker.value(document, profile) as string)
+      const sent = JSON.stringify({ links: { site: doc.links.site }, work: [{ url: doc.work[0].url }] })
+      expect(JSON.parse(faker.request().lookupJson(sent, profile)!)).toEqual({ links: { site: 'https://kim.example/cv' }, work: [{ url: 'https://kim.example/cv' }] })
+      return doc
+    }
+    const apart = await faked('')
+    expect(apart.links.site).not.toBe(apart.work[0].url)
+    // By a third, in a format of its own, and through a field's.
+    for (const rules of [
+      'references:\n  users.profile.links.site: users.profile.work.url\n',
+      'references:\n  users.profile.links.site: users.profile.links.page\n  users.profile.links.page: users.profile.work.url\n',
+      'references:\n  users.profile.links.site: users.profile.work.url\nformat:\n  users.profile.work.url: text\n',
+      'references:\n  users.profile.links.site: users.profile.work.url\n  users.profile.work.url: orders.note\n',
+    ]) {
+      const doc = await faked(rules)
+      expect(doc.links.site, rules).toBe(doc.work[0].url)
+      expect(doc.links.site, rules).not.toBe('https://kim.example/cv')
+    }
+  })
+
   it('fakes keys within their length, and keeps references to them', async () => {
     const { all } = await serve()
     const { countries, orders } = all()
@@ -588,6 +632,43 @@ describe('requests', async () => {
       const fakes = faker.value(reals, field) as string[]
       expect(fakes.map((fake) => faker.request().lookup(fake, field)), field.id).toEqual(reals)
     }
+  })
+
+  it('look up a fake however it is cased, and hand it over as the query needs it', () => {
+    const fake = users[0]!.email as string
+    const request = faker.request(`SELECT 1 FROM users WHERE email ILIKE '${fake}'`)
+    expect(request.lookup(fake.toUpperCase(), email)).toBeUndefined()
+    expect(request.lookup(fake.toUpperCase(), email, { ignoreCase: true })).toBe(CANARIES.email)
+    expect(request.lookup(fake, email, { as: (real) => real.toUpperCase() })).toBe(CANARIES.email.toUpperCase())
+    // An error that quotes what was sent shows the fake, in either form.
+    expect(request.scrub(`odd: ${CANARIES.email.toUpperCase()} and ${CANARIES.email}`)).toBe(`odd: ${fake} and ${fake}`)
+  })
+
+  it('look up what is in a json document, each leaf where it stands', () => {
+    const profile = data.schema.entities[0]!.fields.find((f) => f.id === 'users.profile')!
+    const shown = JSON.parse(users[0]!.profile as string)
+    const real = JSON.parse(realUsers[0]!.profile as string)
+    const request = faker.request()
+    expect(JSON.parse(request.lookupJson(JSON.stringify(shown), profile)!)).toEqual(real)
+    expect(JSON.parse(request.lookupJson(JSON.stringify({ address: shown.address }), profile)!)).toEqual({ address: real.address })
+    const at = (path: string, text = false): Field => ({ ...profile, type: { kind: 'json', at: path, ...(text && { text }) } })
+    expect(request.lookupJson(JSON.stringify(shown.address), at('.address'))).toBe(JSON.stringify(real.address))
+    expect(request.lookup(shown.address.city, at('.address.city', true))).toBe(real.address.city)
+    expect(request.lookup(String(shown.visits), at('.visits', true))).toBe(String(real.visits))
+    expect(request.lookup(String(shown.vip), at('.vip', true))).toBe(String(real.vip))
+    expect(request.lookupJson('{"city": "Nowhere"}', profile)).toBeUndefined()
+    expect(request.lookupJson('no json', profile)).toBeUndefined()
+  })
+
+  it('keep a value the client wrote in its query as no leak, until it comes from elsewhere', () => {
+    const mine = Object.assign(faker.request("SELECT CASE WHEN x THEN 'every late order' END"), { own: new Set(['every late order']) })
+    const size = store.scanIndex().size
+    const shown = faker.computed('every late order', { kind: 'string' }, '', mine)
+    expect(shown).not.toBe('every late order')
+    expect(faker.computed('every late order', { kind: 'string' }, '', faker.request('', mine))).toBe(shown)
+    expect(store.scanIndex().size).toBe(size)
+    expect(faker.computed('every late order', { kind: 'string' }, '', faker.request())).toBe(shown)
+    expect(store.scanIndex().size).toBe(size + 1)
   })
 
   it('leave a fake that names several real values as written', () => {

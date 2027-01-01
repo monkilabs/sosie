@@ -1,6 +1,6 @@
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { parse } from 'yaml'
-import { suggest, yamlProblem, type RuleSet } from './rules.js'
+import { RULE_KEYS, suggest, yamlProblem, type RuleSet } from './rules.js'
 
 /**
  * sosie.yml: the project's sources, and how their values are faked. The only configuration there is. Settings at the
@@ -56,8 +56,8 @@ export const DEFAULTS = { host: '127.0.0.1', maxRows: 1000, timeout: 30 } as con
 /** What a sosie.yml with no sources key is told: the one problem sosie init mends. */
 export const noSourcesProblem = (file = 'sosie.yml') => `${file} names no sources. Add one under sources:, or run sosie init.`
 
-const TOP = ['sources', 'pass', 'format', 'host', 'max-rows', 'timeout']
-const SOURCE = ['upstream', 'kind', 'schema', 'headers', 'refuse', 'port', 'host', 'max-rows', 'timeout', 'pass', 'format']
+const TOP = ['sources', 'pass', 'format', 'references', 'host', 'max-rows', 'timeout']
+const SOURCE = ['upstream', 'kind', 'schema', 'headers', 'refuse', 'port', 'host', 'max-rows', 'timeout', 'pass', 'format', 'references']
 const NAME = /^[a-z][a-z0-9_-]{0,39}$/
 const VARIABLE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 /** A header's $$, a $ of its text, or a ${NAME}: read from the left, so $${NAME} is text and asks for nothing. */
@@ -228,7 +228,7 @@ export function readConfig(text: string, location: string, kinds: Kind[]): Confi
         host: own.host ?? shared.host ?? DEFAULTS.host,
         maxRows: own.maxRows ?? shared.maxRows ?? DEFAULTS.maxRows,
         timeout: own.timeout ?? shared.timeout ?? DEFAULTS.timeout,
-        rules: { ...(source.pass !== undefined && { pass: source.pass }), ...(source.format !== undefined && { format: source.format }) },
+        rules: rulesIn(source),
       })
     }
   }
@@ -236,7 +236,7 @@ export function readConfig(text: string, location: string, kinds: Kind[]): Confi
   if (problems.length) throw new ConfigError(problems, !('sources' in top) && problems.length === 1)
   return {
     file,
-    rules: { ...(top.pass !== undefined && { pass: top.pass }), ...(top.format !== undefined && { format: top.format }) },
+    rules: rulesIn(top),
     sources,
   }
 }
@@ -276,6 +276,9 @@ export function headerVariables(template: string): string[] {
 export function interpolate(template: string, values: Record<string, string | undefined>): string {
   return template.replace(TEMPLATE, (match, name: string | undefined) => (name ? (values[name] ?? '') : '$'))
 }
+
+/** The rules at the top or in a source, as written: only the keys that are there. */
+const rulesIn = (from: Record<string, unknown>): RuleSet => Object.fromEntries(RULE_KEYS.filter((key) => from[key] !== undefined).map((key) => [key, from[key]]))
 
 /** host, max-rows and timeout, at the top or in a source, each checked. */
 function settings(from: Record<string, unknown>, path: string, at: (path: string, what: string) => void) {

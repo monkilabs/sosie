@@ -34,8 +34,17 @@ describe('result columns', () => {
     expect(planColumns([column(20000, 1, 17)], analysis({ catalogOnly: true }), catalog)).toEqual([{ type: { kind: 'bytes' } }])
     // A column from a user table is faked even when the guard took the statement for catalog-only.
     expect(planColumns([column(100, 2)], analysis({ catalogOnly: true }), catalog)).toEqual([{ field: catalog.columns.get('100:2') }])
-    // A count that is not a bigint is not Postgres's count.
-    expect(planColumns([column(0, 0, 25)], analysis({ targets: ['count'] }), catalog)).toEqual([{ type: { kind: 'string' } }])
+    // A count cast to a number or to text is one still; of any other type, it is not Postgres's count.
+    expect(planColumns([column(0, 0, 23), column(0, 0, 25)], analysis({ targets: ['count', 'count'] }), catalog)).toEqual([{ pass: true }, { pass: true }])
+    expect(planColumns([column(0, 0, 114)], analysis({ targets: ['count'] }), catalog)).toEqual([{ type: { kind: 'json' } }])
+  })
+
+  it('takes nothing from a select list whose names are not the result’s', () => {
+    const count = (names: (string | undefined)[], targets: Analysis['targets'] = ['count']) => planColumns([column(0, 0, 20)], analysis({ targets, names }), catalog)
+    expect(count(['c'])).toEqual([{ pass: true }])
+    expect(count([undefined])).toEqual([{ pass: true }])
+    expect(count(['n'])).toEqual([{ type: { kind: 'integer', bytes: 8 } }])
+    expect(count([undefined, 'n'], ['star', 'count'])).toEqual([{ type: { kind: 'integer', bytes: 8 } }])
   })
 
   it('passes constants the client wrote', () => {

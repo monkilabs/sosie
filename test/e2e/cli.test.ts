@@ -178,7 +178,7 @@ describe('sosie', () => {
   const transcript: string[] = []
 
   beforeAll(async () => {
-    sosie = await start({ APP_URL: inject('upstream'), SOSIE_HOME: home }, project(ONE()))
+    sosie = await start({ APP_URL: inject('upstream'), SOSIE_HOME: home }, project(ONE('    references:\n      memberships.code: users.account\n')))
   })
   afterAll(async () => {
     if (sosie.child.exitCode === null) await stop(sosie.child)
@@ -215,6 +215,11 @@ describe('sosie', () => {
     const users = JSON.parse(text(await mcp.callTool({ name: 'describe', arguments: { entity: 'users' } })))
     expect(users.sources[0]).toMatchObject({ source: 'app', kind: 'postgres' })
     expect(users.sources[0].entities[0].fields).toContainEqual({ field: 'email', type: 'string', key: 'unique' })
+    // A reference that sosie.yml gives, beside those the database does: an agent joins by it.
+    const memberships = JSON.parse(text(await mcp.callTool({ name: 'describe', arguments: { entity: 'memberships' } })))
+    expect(memberships.sources[0].entities[0].fields).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'user_id', references: 'users.id' }), expect.objectContaining({ field: 'code', references: 'users.account' })]),
+    )
     const result = await mcp.callTool({ name: 'query', arguments: { sql: 'SELECT * FROM users u JOIN orders o ON o.user_id = u.id' } })
     expect(result.isError).toBeFalsy()
     const body = JSON.parse(text(result))

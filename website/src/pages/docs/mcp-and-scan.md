@@ -32,7 +32,7 @@ Start Sosie first, in your own terminal. When none is running, every tool says s
 
 | Tool | From | Input | Returns |
 | --- | --- | --- | --- |
-| `describe` | Every source | `entity` (optional) | Each source by its name, kind and address, with its entities, fields, types, keys, references, and which fields pass |
+| `describe` | Every source | `entity` (optional) | Each source by its name, kind and address, with its entities, fields, types, keys, references, which fields pass, and, for Postgres, which tables hide rows from Sosie's login |
 | `query` | Postgres, MySQL, SQL Server | `sql` | Up to 200 rows per statement as JSON, the row count, and any notice or warning |
 | `find` | MongoDB | `collection`; `filter`, `projection`, `sort`, `limit` (optional), as JSON | Up to 200 documents as Extended JSON |
 | `aggregate` | MongoDB | `collection`, `pipeline` as a JSON array | Up to 200 documents as Extended JSON |

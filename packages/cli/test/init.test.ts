@@ -160,7 +160,7 @@ describe('sosie init', () => {
     const { written, text } = await answer(['postgres://db/app', '', ''], existing)
     expect(written).toBeInstanceOf(ConfigError)
     // Not that it names no sources, or to run sosie init: that is what was run.
-    expect((written as ConfigError).problems).toEqual(['sosie.yml: sourcs is not a key. Did you mean sources? Keys: sources, pass, format, host, max-rows, timeout.'])
+    expect((written as ConfigError).problems).toEqual(['sosie.yml: sourcs is not a key. Did you mean sources? Keys: sources, pass, format, references, host, max-rows, timeout.'])
     expect(text).toBe(existing)
   })
 })
