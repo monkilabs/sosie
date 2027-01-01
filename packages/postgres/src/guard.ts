@@ -1,6 +1,7 @@
 import type { Field } from '@sosie/core'
 import { parseSync } from 'pgsql-parser'
 import type { Catalog } from './schema.js'
+import { IDLE_IN_TRANSACTION } from './settings.js'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the parse tree is Postgres's own, untyped here. */
 type Node = Record<string, any>
@@ -80,6 +81,10 @@ export interface Analysis {
   hidden?: { all: string[]; some: string[] }
   /** It may change search_path: a table's name alone may then mean another from here on. */
   movesPath?: boolean
+  /** It ends the transaction it runs in. */
+  ends?: boolean
+  /** The setting of the session it gives a value, or takes its own back from; without a name, all of them. */
+  sets?: { name?: string; value: boolean }
 }
 
 export interface Limits {
@@ -250,8 +255,11 @@ const CURSOR_OPT_HOLD = 0x20
 /** Timeouts that protect the database: a client may lower them, never lift them. */
 const TIMEOUTS = (limits: Limits): Record<string, number> => ({
   statement_timeout: limits.statementTimeout,
-  idle_in_transaction_session_timeout: 300_000,
+  idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION,
 })
+
+/** What ends a transaction. ROLLBACK TO a savepoint does not. */
+const ENDS = new Set(['TRANS_STMT_COMMIT', 'TRANS_STMT_ROLLBACK'])
 
 /** Settings a client may not change through Sosie: they keep the session read-only and its login what it is. */
 const PROTECTED = new Set(['default_transaction_read_only', 'transaction_read_only', 'session_authorization', 'role'])
@@ -296,6 +304,11 @@ interface Relation {
 interface Column {
   name?: string
   target: Target
+  /**
+   * The table's own column it is, where the query names it and Sosie is certain: Postgres says so itself of a result,
+   * but not through a UNION. Not for a *, whose columns may have another order since Sosie read the schema.
+   */
+  field?: Field
 }
 
 interface Scope {
@@ -336,6 +349,7 @@ class Analyzer {
   readonly #columns = new Map<Node, Column[] | undefined>()
   readonly #hidden = { all: new Set<string>(), some: new Set<string>() }
   #movesPath = false
+  #sets: Analysis['sets']
   /** The role views the statement reads, by the names that mean them in it. */
   readonly #roleViews = new Map<string, string>()
 
@@ -358,10 +372,14 @@ class Analyzer {
         break
       case 'ClosePortalStmt':
       case 'DeallocateStmt':
+        break
       case 'DiscardStmt':
+        if (body.target === 'DISCARD_ALL') this.#sets = { value: false }
         break
       case 'VariableSetStmt':
         this.#set(body)
+        if (body.kind === 'VAR_RESET_ALL') this.#sets = { value: false }
+        else if (!body.is_local) this.#sets = { name: String(body.name ?? '').toLowerCase(), value: body.kind === 'VAR_SET_VALUE' }
         break
       case 'TransactionStmt':
         this.#transaction(body)
@@ -424,6 +442,8 @@ class Analyzer {
       ...(own.size && { own }),
       ...((all.size || some.size) && { hidden: { all: [...all], some: [...some] } }),
       ...(this.#movesPath && { movesPath: true }),
+      ...(type === 'TransactionStmt' && ENDS.has(body.kind) && { ends: true }),
+      ...(this.#sets && { sets: this.#sets }),
     }
   }
 
@@ -578,16 +598,13 @@ class Analyzer {
     this.#bound([body.limitCount, body.limitOffset])
     if (body.op && body.op !== 'SETOP_NONE') {
       // UNION, INTERSECT, EXCEPT: Postgres reports no source for these columns, so each is what both arms have in its
-      // place: a count or a constant where both have one, and anything else otherwise. The names are the first arm's.
+      // place: a count or a constant where both have one; one field, or one that passes where all that is there passes;
+      // and anything else otherwise. The names are the first arm's.
       const left = this.#select(body.larg, withScope)
       const right = this.#select(body.rarg, withScope)
       this.#walk([body.sortClause, body.limitCount, body.limitOffset], withScope)
       if (!left || !right || left.length !== right.length || [...left, ...right].some((c) => c.target === 'star')) return undefined
-      return left.map(({ name, target }, i): Column => {
-        const other = right[i]!.target
-        const both = PLAIN.has(target) && PLAIN.has(other) ? (target === other || other === 'constant' ? target : target === 'constant' ? other : 'other') : 'other'
-        return { ...(name !== undefined && { name }), target: both }
-      })
+      return left.map(({ name, ...column }, i): Column => ({ ...(name !== undefined && { name }), target: this.#both(column, right[i]!) }))
     }
     if (body.intoClause) this.#refuse({ code: '25006', message: 'SELECT INTO creates a table. Sosie is read-only.' })
     if (body.lockingClause) this.#refuse({ code: '25006', message: 'Sosie does not lock rows: it is read-only.' })
@@ -613,12 +630,27 @@ class Analyzer {
     return body.targetList?.flatMap((t: Node) => this.#given(t.ResTarget, scope))
   }
 
+  /** What a column of a UNION holds, by what each arm has in its place. */
+  #both(left: Column, right: Column): Target {
+    const [a, b] = [left, right].map(({ target, field }) => (target === 'other' ? (field ?? target) : target)) as [Target, Target]
+    if (a === b) return a
+    if (a === 'constant' || b === 'constant') {
+      const other = a === 'constant' ? b : a
+      return typeof other !== 'object' || this.limits.passes?.(other) ? other : 'other'
+    }
+    return typeof a === 'object' && typeof b === 'object' && this.limits.passes?.(a) && this.limits.passes(b) ? a : 'other'
+  }
+
   /** The columns an item of a select list gives: one, or a *'s, each of its relations' in turn where Sosie knows them all. */
   #given(item: Node, scope: Scope): Column[] {
     const target = this.#target(item?.val, scope)
     if (target !== 'star') {
       const name = item?.name ?? nameOf(item?.val)
-      return [{ ...(name !== undefined && { name }), target }]
+      const names = target === 'other' && (item?.val?.ColumnRef?.fields as Node[] | undefined)
+      // A subquery's own word for its column: one that computes it, or mixes two fields, has none.
+      const held = names ? this.#held(names, scope) : undefined
+      const field = held ? held.field : names ? this.#field(names, scope) : undefined
+      return [{ ...(name !== undefined && { name }), target, ...(field && field !== 'catalog' && { field }) }]
     }
     const star: Column[] = [{ target: 'star' }]
     const fields = item.val.ColumnRef?.fields as Node[] | undefined
@@ -861,7 +893,7 @@ class Analyzer {
     const how = fold && { how: { fold: fold.to } }
     if (reference) {
       // Named through a subquery or a CTE that hands on a count: compared with a number, not with a fake.
-      const handed = this.#placed(reference, scope)
+      const handed = this.#held(reference, scope)?.target
       if (handed === 'count') return { counts: true }
       if (handed === 'kind' || handed === 'constant') return { near: 'catalog' }
       return { column: true, near: typeof handed === 'object' ? handed : this.#resolve(reference, scope), ...how }
@@ -902,7 +934,7 @@ class Analyzer {
     if (call === 'jsonb_typeof' || call === 'json_typeof') return 'kind'
     // A constant the client wrote holds nothing from a row.
     if (uncast(value)?.A_Const) return 'constant'
-    if (value?.ColumnRef) return this.#placed(value.ColumnRef.fields ?? [], scope) ?? 'other'
+    if (value?.ColumnRef) return this.#held(value.ColumnRef.fields ?? [], scope)?.target ?? 'other'
     // (SELECT count(*) FROM orders …), as a column.
     if (value?.SubLink?.subLinkType === 'EXPR_SUBLINK') {
       const columns = this.#columns.get(value.SubLink.subselect?.SelectStmt)
@@ -970,17 +1002,22 @@ class Analyzer {
   }
 
   /** What a subquery or a CTE hands on in the column a reference names; undefined for a table's own column. */
-  #placed(fields: Node[], scope: Scope | undefined): Target | undefined {
+  #held(fields: Node[], scope: Scope | undefined): Column | undefined {
     const place = this.#place(fields, scope)
     const held = place?.relation.columns?.filter((c) => c.name === place.name)
-    return held?.length === 1 ? held[0]!.target : undefined
+    return held?.length === 1 ? held[0] : undefined
   }
 
   /** The field a reference names for certain: a table's own column, or one a subquery hands on. */
   #field(fields: Node[], scope: Scope | undefined): Near {
     const place = this.#place(fields, scope)
-    const field = place?.relation.known && place.relation.fields?.get(place.name)
-    return field && (place.relation.known === 'sure' || !this.limits.passes?.(field)) ? field : undefined
+    const field = place?.relation.fields?.get(place.name)
+    return field && this.#certain(place!.relation, field) ? field : undefined
+  }
+
+  /** Whether a relation's column is this field: one that passes is only where no other table can be meant. */
+  #certain({ known }: Relation, field: Field): boolean {
+    return known === 'sure' || (known === 'likely' && !this.limits.passes?.(field))
   }
 
   /**

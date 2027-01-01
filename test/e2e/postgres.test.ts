@@ -762,8 +762,59 @@ describe('a team that lets some values pass', () => {
     // A passing field in the first arm of a UNION lets nothing pass from the others.
     const mixed = (await c.query('SELECT name::text FROM countries UNION ALL SELECT full_name FROM users')).rows
     expect(mixed.length).toBeGreaterThan(40)
-    seen.push(countries, statuses, users, mixed)
+    const mixedBack = (await c.query('SELECT full_name FROM users UNION ALL SELECT name::text FROM countries')).rows
+    seen.push(countries, statuses, users, mixed, mixedBack)
     await lenient.close()
+  })
+
+  it('passes a column of a UNION where every arm has a field that passes, and nothing else', async () => {
+    const lenient = await startSosie({ rules: 'pass:\n  - countries.*\n  - users.country\n' })
+    const c = await lenient.client()
+    const same = async (sql: string) => expect((await c.query(sql)).rows, sql).toEqual((await truth.query(sql)).rows)
+    await same('SELECT code FROM countries EXCEPT SELECT name FROM countries ORDER BY 1')
+    await same('SELECT country FROM users UNION SELECT code FROM countries ORDER BY 1')
+    await same('SELECT code, name FROM countries UNION ALL SELECT country, country FROM users ORDER BY 1, 2')
+    await same("SELECT country FROM users UNION SELECT 'total' UNION SELECT code FROM countries ORDER BY 1")
+    await same('SELECT x.country, count(*) FROM (SELECT country FROM users UNION ALL SELECT code FROM countries) x GROUP BY 1 ORDER BY 1')
+    await same('WITH x AS (SELECT country FROM users) SELECT country FROM x UNION SELECT code FROM countries ORDER BY 1')
+    // One arm that does not pass, wherever it stands.
+    const passing = new Set((await truth.query('SELECT code, name FROM countries')).rows.flatMap((r) => [r.code, r.name]))
+    for (const sql of [
+      'SELECT country, 1 FROM users UNION ALL SELECT city, 2 FROM users',
+      'SELECT city, 1 FROM users UNION ALL SELECT country, 2 FROM users',
+      'SELECT country, 1 FROM users UNION ALL SELECT code, 2 FROM countries UNION ALL SELECT full_name, 3 FROM users',
+      'SELECT country FROM (SELECT country FROM users UNION ALL SELECT email FROM users) x',
+      'SELECT upper(email) FROM users UNION ALL SELECT country FROM users',
+      'SELECT country FROM (SELECT country FROM users UNION ALL SELECT email FROM users) x UNION ALL SELECT code FROM countries',
+      'WITH x AS (SELECT country FROM users UNION ALL SELECT city FROM users) SELECT x.country FROM x UNION ALL SELECT code FROM countries',
+      'SELECT country FROM (SELECT city AS country FROM users) x UNION ALL SELECT code FROM countries',
+      'SELECT x.country FROM (SELECT city, country FROM users) AS x(country, city) UNION ALL SELECT code FROM countries',
+      'SELECT * FROM (SELECT city, country FROM users) AS x(country, city) UNION ALL SELECT code, name FROM countries',
+      'SELECT country FROM (SELECT coalesce(city, country) AS country FROM users) x UNION ALL SELECT code FROM countries',
+      'WITH countries AS (SELECT email AS code FROM users) SELECT code FROM countries UNION ALL SELECT country FROM users',
+    ]) {
+      const { rows } = await c.query({ text: sql, rowMode: 'array' })
+      expect(rows.length, sql).toBeGreaterThan(40)
+      const secret = new Set((await truth.query({ text: sql, rowMode: 'array' })).rows.flat().filter((v) => /\p{L}/u.test(String(v)) && !passing.has(v)))
+      expect(secret.size, sql).toBeGreaterThan(2)
+      expect(rows.flat().filter((v) => secret.has(v)), sql).toEqual([])
+      seen.push(rows)
+    }
+    // A * says nothing of its columns' order, which may have changed since Sosie read it.
+    const stars = (await c.query('SELECT * FROM countries UNION SELECT * FROM countries ORDER BY 1')).rows.map((r) => r.code)
+    expect(stars).not.toEqual(['AT', 'CZ', 'SK'])
+    // Once the client may have moved search_path, the same name may be another table's.
+    await c.query('SET search_path TO billing, public')
+    const moved = (await c.query('SELECT code FROM countries UNION SELECT code FROM countries ORDER BY 1')).rows.map((r) => r.code)
+    expect(moved).not.toEqual(['AT', 'CZ', 'SK'])
+    await same('SELECT code FROM public.countries UNION SELECT code FROM public.countries ORDER BY 1')
+    await lenient.close()
+  })
+
+  it('gives a column of a UNION of one field with itself the fakes of that field', async () => {
+    const [first] = await query('SELECT email FROM users ORDER BY id LIMIT 1')
+    const both = (await query('SELECT email FROM users WHERE id > 0 UNION SELECT email FROM users')).map((r) => r.email)
+    expect(both).toContain(first.email)
   })
 
   it('gives one person one fake in every field that sosie.yml says holds the same', async () => {

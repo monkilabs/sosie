@@ -116,6 +116,7 @@ packages/
     protocol.ts      frontend messages in, backend messages out
     session.ts       one client: start-up, then the relay
     upstream.ts      one read-only session upstream per client
+    settings.ts      what each session runs with, at its start-up or in each transaction
     guard.ts         allow reads; refuse writes and some catalogs; find what a fake is compared with
     rewrite.ts       fakes in constants and parameters, back to real values
     schema.ts        pg_catalog to the neutral schema
@@ -894,6 +895,20 @@ settings in the connection string itself (`statement_timeout`,
 `client_encoding`, `replication` and the like), which Postgres would apply
 after Sosie's, are dropped.
 
+**Poolers.** A pooler between may drop what a client asks for at start-up: Supabase's keeps a few settings of `options`
+and no other. So each session asks `pg_settings` which of Sosie's settings came from its start-up (`source` is
+`client`). If one did not, every transaction sets them all, with `SET LOCAL`, before anything else in it goes upstream.
+They are sent ahead of the client's statement without a Sync between, so Postgres takes both as one transaction, with no
+round trip of their own, and a `BEGIN` there goes on with it. A statement that follows a `COMMIT` or a `ROLLBACK` in the
+same message has them set again. `DISCARD`, which has to be alone in its transaction and reads nothing, goes without.
+An error in setting them ends the session.
+
+A plain `SET` after connecting would not do: a client's `RESET ALL` or `DISCARD ALL` undoes it, and a pooler that hands
+out a connection per transaction runs the next one on another, and gives this one, still set, to another program. A
+timeout or a date style the client sets itself with `SET`, within what the guard allows, is what its next transactions
+set; one set with `set_config` lasts for its transaction. The client is told Sosie's values of the settings Postgres
+reports (ParameterStatus), as those are what its statements run with.
+
 **TLS.** pg connects without it unless the connection string asks (`sslmode`, `ssl`, `sslrootcert` and the like) or
 `PGSSLMODE` does, and says nothing. What crosses there is real, so to another machine (any host but `localhost`,
 127.0.0.0/8, `::1` and a socket's folder), where neither says, the first connection asks for TLS. It does not check the
@@ -1060,7 +1075,7 @@ views.
 | A column of a table Sosie knows, in a statement the guard took for catalog-only | `Faker.value` with its field: Postgres's word wins |
 | A column of a table Sosie does not know | `Faker.computed` with its type |
 | Postgres's own `count(…)` over rows that come from tables, handed on by a subquery, a CTE, `coalesce` with a constant, or a cast to a built-in number or text | Unchanged: it holds no value from a row. A count over rows a value made (any set-returning function in the catalog, such as `generate_series`, `unnest` or `ts_parse`; a recursive CTE; `TABLESAMPLE`; a `LIMIT`, an `OFFSET` or a window's frame read from a row; user code) is faked, and so is anything a query computes from a count |
-| A column of `UNION`, `INTERSECT` or `EXCEPT` | `Faker.computed` with its type, as Postgres reports no source for it and the arms differ; unchanged where both arms have a count or a constant in its place |
+| A column of `UNION`, `INTERSECT` or `EXCEPT` | By what the arms have in its place, as Postgres reports no source for it. Unchanged where each has a count, a constant or a field that passes (a count beside a field is neither); `Faker.value` with its field where each has the same one; `Faker.computed` with its type otherwise. A field counts only where the query names the column, itself or in a subquery or a CTE that hands it on, and no other table can be meant: a `*`'s columns may have another order since Sosie read the schema |
 | Anything else a query computes | `Faker.computed` with the type of its OID, read from `pg_type` at start-up: a domain as its base type, an array of an enum (`array_agg(role)`) as one |
 | From a catalog-only read | Unchanged |
 
