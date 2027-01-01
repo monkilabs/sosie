@@ -215,8 +215,18 @@ a typo. `entity.*` holds for the fields such a source meets later too.
 | `sosie mcp` | An MCP server over stdio, for every running Sosie |
 | `sosie scan <path>…` | Search files and folders for real values; exit 1 if one is found |
 
-`sosie help scan` explains one command. `--help` and `--version` are the only flags. Exit codes: `0`; `1` for a failure (a problem in `sosie.yml`, a source
-that cannot connect, a port in use, a real value found by `scan`); `2` for a usage error.
+`sosie help scan` explains one command. `--help` and `--version` are the only flags.
+
+### Exit codes
+
+| Code | When |
+| --- | --- |
+| `0` | It did what you asked, or you stopped it with Ctrl+C. For `scan`: it found nothing |
+| `1` | It failed: a problem in `sosie.yml`, a source that cannot connect, a port in use, or you answered no to what a source would send. For `scan`: it found a real value |
+| `2` | It could not start: an unknown command or flag, no terminal to ask in, a prompt you cancelled, or a Node that is too old. For `scan`: nothing to scan, or Sosie has not faked anything on this machine yet |
+
+These codes, the commands and every key of `sosie.yml` stay as they are in every 1.x version. A new version may add to
+them.
 
 `sosie init` asks for the first source's connection string, says what it found there, and asks for a name for the
 source and the variable to keep the string in. It writes `sosie.yml` with those, never with the string; a

@@ -16,7 +16,7 @@ We answer in the same private thread. Sosie is a small project, so please allow 
 
 ## Supported versions
 
-Fixes go into the latest release. Sosie is before 1.0, so there are no older lines to patch.
+Fixes go into the latest release only, so update to get one.
 
 ## What Sosie doesn't protect against
 

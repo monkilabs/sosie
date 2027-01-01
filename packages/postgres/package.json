@@ -1,6 +1,6 @@
 {
   "name": "@sosie/postgres",
-  "version": "0.9.2",
+  "version": "1.0.0",
   "description": "The Postgres source of Sosie: a read-only Postgres endpoint that fakes every value.",
   "keywords": [
     "postgres",
@@ -41,7 +41,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@sosie/core": "0.9.2",
+    "@sosie/core": "1.0.0",
     "pg": "^8.23.1",
     "pgsql-parser": "^18.3.0"
   }
