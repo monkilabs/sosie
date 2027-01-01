@@ -111,6 +111,29 @@ describe('reading through Sosie', () => {
     }
   })
 
+  it('joins fields that sosie.yml says hold the same values, though no validator names them', async () => {
+    const rules = 'references:\n  users.contacts.value: users.email\n  users.tags: users.address.city\n  orders.buyer: users._id\n'
+    const own = await startSosie({ rules })
+    try {
+      const users = (await own.client()).db(own.database).collection('users')
+      // A search by the fake one field shows finds the other: read from the field that references first.
+      const contact = (await users.findOne({ _id: IDS.quill }, { projection: { contacts: 1, tags: 1 } }))!
+      keep(contact)
+      const quill = (await users.findOne({ email: contact.contacts[0].value }))!
+      keep(quill)
+      expect(quill.email).toBe(contact.contacts[0].value)
+      expect(contact.tags).toContain(quill.address.city)
+      expect(await users.countDocuments({ tags: quill.address.city })).toBe(1)
+      // An id kept as text, as applications keep them, is the ObjectId's fake, written out.
+      const orders = (await own.client()).db(own.database).collection('orders')
+      const order = keep((await orders.findOne({ buyer: { $exists: true } }))!)
+      expect((await users.findOne({ _id: new ObjectId(order.buyer as string) }))!.email).toBe(quill.email)
+      expect(await orders.countDocuments({ buyer: quill._id.toHexString() })).toBe(1)
+    } finally {
+      await own.close()
+    }
+  })
+
   it('fakes each value of a pipeline by where it came from: a field’s by its field, what it computes by type', async () => {
     const [first] = await all('users', {}, { sort: { _id: 1 }, limit: 1 })
     const [renamed] = await aggregate('users', [
