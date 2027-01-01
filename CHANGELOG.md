@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.0, 2 January 2027
+
+Sosie is stable: what you set up with 1.0 keeps working in every 1.x. Nothing in `sosie.yml` needs changing, and the code
+is 0.9.1's.
+
+**What 1.0 promises.** Only a 2.0 may break these:
+
+- **`sosie.yml`:** every key [the docs list](https://sosie.monkilabs.dev/docs/configuration/#every-key) keeps its name and
+  its meaning. A new version may add keys.
+- **The commands:** `sosie`, `sosie init`, `sosie mcp` and `sosie scan <path>…`, with `--help` and `--version`.
+- **Their exit codes:** `0`, `1` for a failure or a real value that `scan` found, and `2` for a command that could not
+  start, [as the docs list them](https://sosie.monkilabs.dev/docs/configuration/#exit-codes).
+
+**What it does not promise:**
+
+- **The interface for sources**, and the code of `@sosie/core` and the other packages that `@sosie/cli` is made of. They
+  may change in any release. Sources from other packages are not supported yet.
+- **The words Sosie prints**, and the MCP server's tools, which an agent reads anew in each session.
+- **What gets through.** When a real value or a write could slip past Sosie, the fix may fake or refuse what passed
+  before, in any release.
+
 ## 0.9.1, 1 January 2027
 
 Postgres: read-only behind a connection pooler too, and fields that pass do so through a `UNION`. Nothing in `sosie.yml`

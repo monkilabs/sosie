@@ -326,7 +326,7 @@ knows whether it `matches` the upstream URL, in order: Postgres for `postgres://
 `mysql://`, MongoDB for `mongodb://` and `mongodb+srv://`, then GraphQL for an http(s) URL with a `graphql` or
 `graphql.json` segment in its path (`/graphql`, `/graphql/v1`; not `/mygraphql`), then REST for any other. A `kind`
 whose source does not read the URL's scheme (`kind: postgres` for `https://`) is an error. Sources from other packages, listed in `sosie.yml`, are not supported yet: they come when the interface is
-settled; until 1.0 it may change between minor versions.
+settled. Until then 1.0 does not cover it: it may change in any release, as may the rest of what `@sosie/core` exports.
 
 ## CLI
 
@@ -346,6 +346,10 @@ error (an unknown command or flag; a flag an earlier version took, which says wh
 to ask in; a prompt cancelled or ended; a `scan` with nothing to scan
 or no store to compare with), and on a Node too old to load Sosie, which gets one line naming the Node it needs. The
 command is the first word that is no flag.
+
+**What 1.0 promises** is `sosie.yml`'s keys, the commands and these exit codes: only a major version breaks one. It does
+not cover [the interface for sources](#the-source-interface), what the packages export, the words Sosie prints or the MCP
+tools; and a fix for a value or a write that could slip past may fake or refuse what passed before, in any release.
 
 The connection strings are never arguments, which show in shell history and in the process list, where an agent can
 read them; nor written in `sosie.yml`, which is committed. `sosie.yml` names the variables that hold them, and Sosie

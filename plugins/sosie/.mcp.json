@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@sosie/cli@0.9.1",
+        "@sosie/cli@1.0.0",
         "mcp"
       ]
     }
