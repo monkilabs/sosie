@@ -20,6 +20,9 @@ const query = async (text: string, values?: unknown[]) => {
   return result.rows
 }
 
+/** A fake inside a literal of SQL: a name or a city may be an O'Keefe's. */
+const quoted = (fake: string) => fake.replaceAll("'", "''")
+
 const failure = async (text: string, values?: unknown[]): Promise<{ code?: string; message: string; position?: string }> => {
   try {
     await client.query(text, values)
@@ -329,12 +332,12 @@ describe('querying by what you saw', () => {
     const upper = first.email.toUpperCase()
     for (const where of [
       `lower(email) = '${first.email}'`,
-      `lower(full_name) = '${first.full_name.toLowerCase()}'`,
+      `lower(full_name) = '${quoted(first.full_name.toLowerCase())}'`,
       `lower(email) = lower('${upper}')`,
       `upper(email) = '${upper}'`,
       `email ILIKE '${upper}'`,
       `email LIKE '${first.email}'`,
-      `full_name ILIKE '%${first.full_name.toLowerCase()}%'`,
+      `full_name ILIKE '%${quoted(first.full_name.toLowerCase())}%'`,
       `lower(email) IN ('${first.email}', 'x')`,
     ]) {
       expect(await query(`SELECT id FROM users WHERE ${where}`), where).toEqual(found)
@@ -354,13 +357,13 @@ describe('querying by what you saw', () => {
     const { email, address, visits } = first.profile
     for (const where of [
       `profile @> '${JSON.stringify({ email })}'`,
-      `profile @> '${JSON.stringify({ address, visits })}'::jsonb`,
-      `profile->'address' @> '${JSON.stringify(address)}'`,
-      `profile->'address' = '${JSON.stringify(address)}'`,
+      `profile @> '${quoted(JSON.stringify({ address, visits }))}'::jsonb`,
+      `profile->'address' @> '${quoted(JSON.stringify(address))}'`,
+      `profile->'address' = '${quoted(JSON.stringify(address))}'`,
       `profile->>'email' = '${email}'`,
       `lower(profile->>'email') = '${email}'`,
-      `profile->'address'->>'city' ILIKE '${address.city.toUpperCase()}'`,
-      `profile #>> '{address,city}' = '${address.city}'`,
+      `profile->'address'->>'city' ILIKE '${quoted(address.city.toUpperCase())}'`,
+      `profile #>> '{address,city}' = '${quoted(address.city)}'`,
       `'${first.tags[1]}' = ANY(tags)`,
       `tags @> ARRAY['${first.tags[1]}']`,
       `tags @> '{"${first.tags[1]}"}'`,
@@ -826,7 +829,7 @@ describe('a team that lets some values pass', () => {
     expect(row.at).toBe(row.city)
     expect(row.code).toBe(row.account)
     expect(row.event).toBe(row.id)
-    for (const where of [`profile @> '{"address": {"city": "${row.city}"}}'`, `profile->'address'->>'city' = '${row.city}'`]) {
+    for (const where of [`profile @> '{"address": {"city": "${quoted(row.city)}"}}'`, `profile->'address'->>'city' = '${quoted(row.city)}'`]) {
       expect((await c.query(`SELECT id FROM users WHERE ${where}`)).rows, where).toEqual([{ id: row.id }])
     }
     expect((await c.query(`SELECT code FROM memberships WHERE code = '${row.account}'`)).rows).toEqual([{ code: row.account }])
