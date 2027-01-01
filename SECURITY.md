@@ -20,4 +20,4 @@ Fixes go into the latest release. Sosie is before 1.0, so there are no older lin
 
 ## What Sosie doesn't protect against
 
-It is no wall against an agent that hunts for secrets on the machine Sosie runs on. [Security](https://monkilabs.github.io/sosie/docs/security/) in the docs says what it does and doesn't do.
+It is no wall against an agent that hunts for secrets on the machine Sosie runs on. [Security](https://sosie.monkilabs.dev/docs/security/) in the docs says what it does and doesn't do.

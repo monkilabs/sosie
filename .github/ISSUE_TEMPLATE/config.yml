@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/monkilabs/sosie/security/advisories/new
     about: Report it in private, please, and show it on made-up data
   - name: Documentation
-    url: https://monkilabs.github.io/sosie/docs/
+    url: https://sosie.monkilabs.dev/docs/
     about: Getting started, sosie.yml, and a page for each database and API
