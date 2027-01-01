@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0, 1 January 2027
 
 Postgres: what a first project ran into. Connections to another machine are encrypted, counts are real in more places, a
 fake is found by more kinds of search, and `sosie.yml` can say which fields hold the same values. Nothing in `sosie.yml`
