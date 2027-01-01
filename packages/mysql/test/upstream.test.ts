@@ -1,7 +1,7 @@
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mysql } from '../src/index.js'
-import { config } from '../src/upstream.js'
+import { config, reason } from '../src/upstream.js'
 
 describe('the login without TLS', () => {
   const allowed = (url: string) => config(new URL(url)).allowPublicKeyRetrieval
@@ -24,7 +24,7 @@ describe('the login without TLS', () => {
 })
 
 describe('ssl-mode', () => {
-  const ssl = (query: string, host = 'db.internal') => config(new URL(`mysql://reader:secret@${host}:3306/app${query}`)).ssl
+  const ssl = (query: string, host = 'db.internal', encrypt?: boolean) => config(new URL(`mysql://reader:secret@${host}:3306/app${query}`), encrypt).ssl
 
   it.each([
     ['REQUIRED', { rejectUnauthorized: false, verifyIdentity: false }],
@@ -35,8 +35,13 @@ describe('ssl-mode', () => {
     expect(ssl(`?ssl-mode=${mode}`)).toEqual(expected)
   })
 
-  it('is no TLS when absent, DISABLED or PREFERRED', () => {
-    for (const query of ['', '?ssl-mode=DISABLED', '?ssl-mode=PREFERRED']) expect(ssl(query)).toBeUndefined()
+  it('leaves it to the first connection when absent or PREFERRED, and never when it says', () => {
+    for (const query of ['', '?ssl-mode=PREFERRED']) {
+      expect(ssl(query, 'db.internal', false)).toBeUndefined()
+      expect(ssl(query, 'db.internal', true)).toEqual({ rejectUnauthorized: false, verifyIdentity: false })
+    }
+    for (const query of ['?ssl-mode=DISABLED', '?ssl=false']) expect(ssl(query, 'db.internal', true)).toBeUndefined()
+    for (const query of ['?ssl=true', '?ssl=true&ssl-mode=DISABLED', '?ssl-mode=VERIFY_CA']) expect(ssl(query, 'db.internal', false)).toEqual({ rejectUnauthorized: true, verifyIdentity: false })
   })
 
   it.each(['VERIFY-IDENTITY', 'verify-full', 'require'])('refuses %s, which is no mode of MySQL, and names those that are', (mode) => {
@@ -47,6 +52,20 @@ describe('ssl-mode', () => {
     expect(() => ssl('?ssl-mode=VERIFY_IDENTITY', host)).toThrow("give its name, not its address, or use VERIFY_CA")
     expect(ssl('?ssl-mode=VERIFY_CA', host)).toBeDefined()
   })
+})
+
+it('says what to change when encryption fails, and leaves any other error as it is', () => {
+  const url = (query = '') => new URL(`mysql://reader:secret@db.internal:3306/app${query}`)
+  const error = (message: string, code?: string) => Object.assign(new Error(message), code && { code })
+  const none = error('Server does not support secure connection', 'HANDSHAKE_NO_SSL_SUPPORT')
+  expect(reason(none, url('?ssl-mode=REQUIRED'))).toMatch(/^the server has no TLS, which the connection string asks for\. \?ssl-mode=DISABLED connects without it/)
+  // Only a session after the first can meet this: the first goes on without.
+  expect(reason(none, url())).toMatch(/though it had when Sosie started/)
+  expect(reason(error('read ECONNRESET', 'HANDSHAKE_SSL_ERROR'), url())).toBe('read ECONNRESET, as Sosie asked for an encrypted connection. ?ssl-mode=DISABLED connects without it')
+  expect(reason(error('self-signed certificate', 'HANDSHAKE_SSL_ERROR'), url('?ssl-mode=VERIFY_CA'))).toBe('self-signed certificate')
+  expect(reason(error("Access denied for user 'reader'", 'ER_ACCESS_DENIED_ERROR'), url())).toBe("Access denied for user 'reader'")
+  // What is wrong in the string itself is said as it is.
+  expect(reason(error('ssl-mode is one of DISABLED'), url('?ssl-mode=verify-full'))).toBe('ssl-mode is one of DISABLED')
 })
 
 it('gives the driver an IPv6 address without its brackets', () => {
@@ -90,11 +109,15 @@ describe('a server that wants the whole login', () => {
   // 0.0.0.0 reaches this machine too, and is none of the names Sosie knows as its own: it stands for a server elsewhere.
   it('gets no request for its key across a network, and Sosie says how to connect', async () => {
     const { port, asked } = await start()
-    const message = await failure(`mysql://reader:secret@0.0.0.0:${port}/app`)
-    expect(message).toContain(`Cannot connect to 0.0.0.0:${port}/app: this login needs TLS.`)
-    expect(message).toContain('?ssl-mode=VERIFY_IDENTITY')
-    expect(message).toContain('?allowPublicKeyRetrieval=true')
-    expect(message).not.toContain('secret')
+    for (const [query, why] of [
+      ['', 'the server does not have: turn it on there'],
+      ['?ssl-mode=DISABLED', 'the connection string turns off: take ssl-mode=DISABLED out of it'],
+      ['?ssl=false', 'the connection string turns off: take ssl=false out of it'],
+    ]) {
+      expect(await failure(`mysql://reader:secret@0.0.0.0:${port}/app${query}`)).toBe(
+        `Cannot connect to 0.0.0.0:${port}/app: this login needs TLS, which ${why}. On a network you trust, ?allowPublicKeyRetrieval=true logs in without TLS`,
+      )
+    }
     expect(asked()).toBe(false)
   })
 

@@ -12,8 +12,9 @@ Real values reaching a model through normal agent work:
 - **Query results**, from the database and from an API: every value is a fake unless `sosie.yml` lets its field pass.
 - **Error messages**, which can quote values from your rows: scrubbed, or reduced to their code.
 - **Queries echoed back** with the real values Sosie substituted: the client sees the fakes it sent.
-- **The way from a Postgres database on another machine**: encrypted wherever the server can, unless you turn it
-  off, and Sosie warns when it isn't ([Postgres](../postgres/#encryption)).
+- **The way from a Postgres, MySQL or MongoDB database on another machine**: encrypted wherever the server can, unless
+  you turn it off, and Sosie warns when it isn't ([Postgres](../postgres/#encryption),
+  [MySQL](../mysql/#encryption), [MongoDB](../mongodb/#encryption)).
 - **Links an API returns**: they point at Sosie, with nothing real in them.
 - **Transcripts kept afterwards**: `sosie scan` finds the real values that reached one, [within its limits](../mcp-and-scan/#what-it-cannot-find).
 
