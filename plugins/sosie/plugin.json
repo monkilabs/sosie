@@ -7,7 +7,7 @@
     "name": "MonkiLabs",
     "url": "https://github.com/monkilabs"
   },
-  "homepage": "https://monkilabs.github.io/sosie/",
+  "homepage": "https://sosie.monkilabs.dev/",
   "repository": "https://github.com/monkilabs/sosie",
   "license": "MIT",
   "keywords": ["postgres", "mysql", "mongodb", "sqlserver", "rest", "graphql", "mcp", "privacy", "fake-data", "anonymization"]

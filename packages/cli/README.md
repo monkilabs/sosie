@@ -48,6 +48,6 @@ One Sosie serves them all, each at an address of its own.
 PostgreSQL 15 to 18, MySQL 8.4 and 9, MongoDB 6.0 to 8.0, SQL Server 2019 to 2025, REST and GraphQL APIs; Node 24 or 26.
 
 **It is no wall against an agent that sets out to guess.** Filters run on the real data, so many yes-or-no queries can
-work out a value. [What it protects against, and what it doesn't](https://monkilabs.github.io/sosie/docs/security/).
+work out a value. [What it protects against, and what it doesn't](https://sosie.monkilabs.dev/docs/security/).
 
-The [docs](https://monkilabs.github.io/sosie/docs/) say more, and the [repository](https://github.com/monkilabs/sosie) has the code.
+The [docs](https://sosie.monkilabs.dev/docs/) say more, and the [repository](https://github.com/monkilabs/sosie) has the code.

@@ -17,7 +17,7 @@ export interface Written {
 }
 
 const HEADER = `# Sosie: this project's sources, and how their values are faked.
-# https://monkilabs.github.io/sosie/docs/configuration/
+# https://sosie.monkilabs.dev/docs/configuration/
 # Each upstream is read from the variable it names, set in your terminal: never write a connection string here.
 `
 

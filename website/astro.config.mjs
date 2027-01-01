@@ -1,11 +1,10 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 
-// GitHub Pages serves the site under the repository's name. With a domain of
-// its own, set site to it, drop base, and add public/CNAME.
+// GitHub Pages serves the site at this address, which the repository's Pages
+// settings name too. The old one, monkilabs.github.io/sosie, redirects here.
 export default defineConfig({
-  site: 'https://monkilabs.github.io',
-  base: '/sosie',
+  site: 'https://sosie.monkilabs.dev',
   trailingSlash: 'always',
   integrations: [sitemap()],
   markdown: {

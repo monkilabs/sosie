@@ -15,7 +15,7 @@
 
 ![同一个查询的结果，展示两次：数据库中的原样，以及智能体通过 Sosie 看到的样子。Kim Lindqvist 在两个订单里都是 Isaac Homenick V。](../assets/sosie-double.png)
 
-[用 45 秒看看它的实际运行](https://monkilabs.github.io/sosie/#demo)（英文）。
+[用 45 秒看看它的实际运行](https://sosie.monkilabs.dev/#demo)（英文）。
 
 Sosie 是运行在你本机上的代理。你把 Sosie 的地址交给智能体，代替数据库或 API 的地址，它读到的每个值都会变成逼真的假值。在同一列以及指向它的外键中，同一个真实值始终对应同一个假值，因此 join 照常工作，针对假值写的代码也能在真实数据上运行。
 
@@ -62,11 +62,11 @@ claude plugin marketplace add monkilabs/sosie
 claude plugin install sosie@sosie
 ```
 
-[Copilot、Cursor、Codex 以及任何 MCP 客户端](https://monkilabs.github.io/sosie/docs/mcp-and-scan/)同样适用。
+[Copilot、Cursor、Codex 以及任何 MCP 客户端](https://sosie.monkilabs.dev/docs/mcp-and-scan/)同样适用。
 
 更想让智能体来引导你？把下面这句话粘贴给它。它绝不会向你索要密码：
 
-> Set up Sosie with me by following https://monkilabs.github.io/sosie/llms.txt
+> Set up Sosie with me by following https://sosie.monkilabs.dev/llms.txt
 
 ## 命令
 
@@ -92,11 +92,11 @@ sources:
     upstream: ${APP_URL}
 ```
 
-第二个数据库或 API 同样写在 `sources` 下。同一个人在所有数据源中对应的假值都相同。[全部设置](https://monkilabs.github.io/sosie/docs/configuration/)。
+第二个数据库或 API 同样写在 `sources` 下。同一个人在所有数据源中对应的假值都相同。[全部设置](https://sosie.monkilabs.dev/docs/configuration/)。
 
 ## 它能读取什么
 
-[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 至 18、[MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 和 9、[MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 至 8.0、[SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 至 2025，以及 [REST](https://monkilabs.github.io/sosie/docs/rest/) 和 [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/) API。每个页面都说明了如何创建只读账号。
+[PostgreSQL](https://sosie.monkilabs.dev/docs/postgres/) 15 至 18、[MySQL](https://sosie.monkilabs.dev/docs/mysql/) 8.4 和 9、[MongoDB](https://sosie.monkilabs.dev/docs/mongodb/) 6.0 至 8.0、[SQL Server](https://sosie.monkilabs.dev/docs/sqlserver/) 2019 至 2025，以及 [REST](https://sosie.monkilabs.dev/docs/rest/) 和 [GraphQL](https://sosie.monkilabs.dev/docs/graphql/) API。每个页面都说明了如何创建只读账号。
 
 ## 值得了解
 
@@ -111,16 +111,16 @@ sources:
 ## 它不能防范什么
 
 - **存心猜测的智能体。** 筛选条件作用于真实数据，因此大量“是或否”的查询可以推断出某个值。
-- **在同一台机器上到处翻找的智能体。** 你能读的它都能读，包括你的凭据。要防范这一点，请[在另一台主机上运行 Sosie](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it)。
+- **在同一台机器上到处翻找的智能体。** 你能读的它都能读，包括你的凭据。要防范这一点，请[在另一台主机上运行 Sosie](https://sosie.monkilabs.dev/docs/security/#where-to-run-it)。
 - **从未经过 Sosie 的内容，** 例如含有真实姓名的日志文件。
 - **布尔值和枚举标签，** 例如角色。它们只在彼此之间打乱，所以有些会原样返回。
 - **有人写进结构里的内容，** 例如列注释中的姓名。表名和列名保持原样。
 
-[安全](https://monkilabs.github.io/sosie/docs/security/)页面有更多说明，并列出 Sosie 在你机器上保存了什么。
+[安全](https://sosie.monkilabs.dev/docs/security/)页面有更多说明，并列出 Sosie 在你机器上保存了什么。
 
 ## 更多
 
-- [入门](https://monkilabs.github.io/sosie/docs/)、[假值是如何生成的](https://monkilabs.github.io/sosie/docs/how-it-works/)，以及 [Sosie 与其他工具的比较](https://monkilabs.github.io/sosie/docs/comparison/)
+- [入门](https://sosie.monkilabs.dev/docs/)、[假值是如何生成的](https://sosie.monkilabs.dev/docs/how-it-works/)，以及 [Sosie 与其他工具的比较](https://sosie.monkilabs.dev/docs/comparison/)
 - [参与贡献](../CONTRIBUTING.md)和[设计文档](../docs/hld.md)
 - 私下[报告安全漏洞](../SECURITY.md)
 

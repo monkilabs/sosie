@@ -15,7 +15,7 @@
 
 ![As linhas de uma consulta, duas vezes: como estão no banco de dados e como o agente as vê pelo Sosie. Kim Lindqvist é Isaac Homenick V nos dois pedidos.](../assets/sosie-double.png)
 
-[Veja funcionando, em 45 segundos](https://monkilabs.github.io/sosie/#demo) (em inglês).
+[Veja funcionando, em 45 segundos](https://sosie.monkilabs.dev/#demo) (em inglês).
 
 O Sosie é um proxy que roda na sua máquina. Você dá ao seu agente o endereço do Sosie em vez do endereço do seu banco de dados ou da sua API, e cada valor que ele lê volta como um valor falso realista. Em uma coluna e nas chaves estrangeiras que apontam para ela, o mesmo valor real sempre vira o mesmo valor falso, então os joins continuam funcionando, e o código escrito com os valores falsos roda nos dados reais.
 
@@ -62,11 +62,11 @@ claude plugin marketplace add monkilabs/sosie
 claude plugin install sosie@sosie
 ```
 
-[Copilot, Cursor, Codex e qualquer cliente MCP](https://monkilabs.github.io/sosie/docs/mcp-and-scan/) também funcionam.
+[Copilot, Cursor, Codex e qualquer cliente MCP](https://sosie.monkilabs.dev/docs/mcp-and-scan/) também funcionam.
 
 Prefere que o seu agente guie você? Cole isto nele. Ele nunca pede uma senha:
 
-> Set up Sosie with me by following https://monkilabs.github.io/sosie/llms.txt
+> Set up Sosie with me by following https://sosie.monkilabs.dev/llms.txt
 
 ## Comandos
 
@@ -92,11 +92,11 @@ sources:
     upstream: ${APP_URL}
 ```
 
-Um segundo banco de dados ou uma API também vai em `sources`. Uma pessoa tem os mesmos valores falsos em todas as fontes. [Todas as configurações](https://monkilabs.github.io/sosie/docs/configuration/).
+Um segundo banco de dados ou uma API também vai em `sources`. Uma pessoa tem os mesmos valores falsos em todas as fontes. [Todas as configurações](https://sosie.monkilabs.dev/docs/configuration/).
 
 ## O que ele lê
 
-[PostgreSQL](https://monkilabs.github.io/sosie/docs/postgres/) 15 a 18, [MySQL](https://monkilabs.github.io/sosie/docs/mysql/) 8.4 e 9, [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/) 6.0 a 8.0, [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/) 2019 a 2025, e APIs [REST](https://monkilabs.github.io/sosie/docs/rest/) e [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/). Cada página mostra como criar um usuário com acesso somente leitura.
+[PostgreSQL](https://sosie.monkilabs.dev/docs/postgres/) 15 a 18, [MySQL](https://sosie.monkilabs.dev/docs/mysql/) 8.4 e 9, [MongoDB](https://sosie.monkilabs.dev/docs/mongodb/) 6.0 a 8.0, [SQL Server](https://sosie.monkilabs.dev/docs/sqlserver/) 2019 a 2025, e APIs [REST](https://sosie.monkilabs.dev/docs/rest/) e [GraphQL](https://sosie.monkilabs.dev/docs/graphql/). Cada página mostra como criar um usuário com acesso somente leitura.
 
 ## É bom saber
 
@@ -111,16 +111,16 @@ Um segundo banco de dados ou uma API também vai em `sources`. Uma pessoa tem os
 ## Do que ele não protege
 
 - **De um agente que se propõe a adivinhar.** Os filtros rodam nos dados reais, então muitas consultas de sim ou não podem revelar um valor.
-- **De um agente na mesma máquina que sai procurando.** Ele pode ler o que você pode, inclusive suas credenciais. Contra isso, [rode o Sosie em outra máquina](https://monkilabs.github.io/sosie/docs/security/#where-to-run-it).
+- **De um agente na mesma máquina que sai procurando.** Ele pode ler o que você pode, inclusive suas credenciais. Contra isso, [rode o Sosie em outra máquina](https://sosie.monkilabs.dev/docs/security/#where-to-run-it).
 - **Do que nunca passou pelo Sosie,** como um log com nomes reais.
 - **De booleanos e rótulos de enum,** como um papel de usuário. Eles só são embaralhados entre si, então alguns voltam como são.
 - **Do que alguém escreveu na estrutura,** como um nome no comentário de uma coluna. Os nomes de tabelas e colunas ficam como são.
 
-[Segurança](https://monkilabs.github.io/sosie/docs/security/) explica mais, e diz o que o Sosie guarda na sua máquina.
+[Segurança](https://sosie.monkilabs.dev/docs/security/) explica mais, e diz o que o Sosie guarda na sua máquina.
 
 ## Mais
 
-- [Primeiros passos](https://monkilabs.github.io/sosie/docs/), [como os valores falsos são criados](https://monkilabs.github.io/sosie/docs/how-it-works/) e [como o Sosie se compara a outras ferramentas](https://monkilabs.github.io/sosie/docs/comparison/)
+- [Primeiros passos](https://sosie.monkilabs.dev/docs/), [como os valores falsos são criados](https://sosie.monkilabs.dev/docs/how-it-works/) e [como o Sosie se compara a outras ferramentas](https://sosie.monkilabs.dev/docs/comparison/)
 - [Como contribuir](../CONTRIBUTING.md) e o [design do sistema](../docs/hld.md)
 - [Relate uma vulnerabilidade](../SECURITY.md) de forma privada
 

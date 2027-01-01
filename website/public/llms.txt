@@ -35,16 +35,16 @@ Then go in this order:
 
 ## Docs
 
-- [Getting started](https://monkilabs.github.io/sosie/docs/): from nothing installed to the first faked query
-- [How it works](https://monkilabs.github.io/sosie/docs/how-it-works/): how a fake is chosen, and how it is turned back
-- [Configuration](https://monkilabs.github.io/sosie/docs/configuration/): every key of `sosie.yml`
-- [MCP and scan](https://monkilabs.github.io/sosie/docs/mcp-and-scan/): the MCP server, the plugin and the transcript scan
-- [Security](https://monkilabs.github.io/sosie/docs/security/): what Sosie protects against, and what it doesn't
-- [Compared with other tools](https://monkilabs.github.io/sosie/docs/comparison/): masked copies, in-database masking, redacting gateways
-- Sources: [Postgres](https://monkilabs.github.io/sosie/docs/postgres/), [MySQL](https://monkilabs.github.io/sosie/docs/mysql/), [MongoDB](https://monkilabs.github.io/sosie/docs/mongodb/), [SQL Server](https://monkilabs.github.io/sosie/docs/sqlserver/), [REST](https://monkilabs.github.io/sosie/docs/rest/), [GraphQL](https://monkilabs.github.io/sosie/docs/graphql/)
+- [Getting started](https://sosie.monkilabs.dev/docs/): from nothing installed to the first faked query
+- [How it works](https://sosie.monkilabs.dev/docs/how-it-works/): how a fake is chosen, and how it is turned back
+- [Configuration](https://sosie.monkilabs.dev/docs/configuration/): every key of `sosie.yml`
+- [MCP and scan](https://sosie.monkilabs.dev/docs/mcp-and-scan/): the MCP server, the plugin and the transcript scan
+- [Security](https://sosie.monkilabs.dev/docs/security/): what Sosie protects against, and what it doesn't
+- [Compared with other tools](https://sosie.monkilabs.dev/docs/comparison/): masked copies, in-database masking, redacting gateways
+- Sources: [Postgres](https://sosie.monkilabs.dev/docs/postgres/), [MySQL](https://sosie.monkilabs.dev/docs/mysql/), [MongoDB](https://sosie.monkilabs.dev/docs/mongodb/), [SQL Server](https://sosie.monkilabs.dev/docs/sqlserver/), [REST](https://sosie.monkilabs.dev/docs/rest/), [GraphQL](https://sosie.monkilabs.dev/docs/graphql/)
 
 ## Optional
 
-- [Over Tailscale](https://monkilabs.github.io/sosie/docs/tailscale/): Sosie on a machine of its own
-- [Why Sosie exists](https://monkilabs.github.io/sosie/blog/introducing-sosie/): the launch post
+- [Over Tailscale](https://sosie.monkilabs.dev/docs/tailscale/): Sosie on a machine of its own
+- [Why Sosie exists](https://sosie.monkilabs.dev/blog/introducing-sosie/): the launch post
 - [Source code](https://github.com/monkilabs/sosie)

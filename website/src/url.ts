@@ -1,4 +1,4 @@
-/** A path on this site, under the base GitHub Pages serves it at: url('docs/') is /sosie/docs/. */
+/** A path on this site, from its root: url('docs/') is /docs/. */
 export function url(path = ''): string {
   return import.meta.env.BASE_URL.replace(/\/?$/, '/') + path.replace(/^\//, '');
 }

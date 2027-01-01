@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://monkilabs.github.io/sosie/sitemap-index.xml
+Sitemap: https://sosie.monkilabs.dev/sitemap-index.xml

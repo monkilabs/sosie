@@ -57,7 +57,7 @@ Usage:
   sosie help <command>  What a command does, and what it exits with.
 
 Its settings are in one file, sosie.yml, in the folder you start Sosie in:
-https://monkilabs.github.io/sosie/docs/configuration/
+https://sosie.monkilabs.dev/docs/configuration/
 `
 
 const HELP: Record<string, string> = {
