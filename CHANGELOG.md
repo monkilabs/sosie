@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Behind a connection pooler**, Postgres sessions are read-only and have Sosie's timeouts also where the pooler drops
+  the settings a client asks for when it connects, as Supabase's does. Sosie then sets them in every transaction, and
+  leaves nothing behind on a connection that the pooler gives to another program next. A login that can only read is
+  still the safer choice.
+- A field that passes also passes through a `UNION`, an `INTERSECT` or an `EXCEPT` where every arm names such a field, or a
+  constant, in its place. Before, it came back faked. Where every arm has the same field, its fakes are that field's.
+
 ## 0.9.0, 1 January 2027
 
 Postgres: what a first project ran into. Connections to another machine are encrypted, counts are real in more places, a

@@ -1,5 +1,6 @@
 import { connect, isIPv4 } from 'node:net'
 import pg from 'pg'
+import { LocalSettings, settings } from './settings.js'
 
 /** A message from the upstream server, as pg's protocol parser reads it. */
 export interface UpstreamMessage {
@@ -42,8 +43,6 @@ export interface UpstreamOptions {
   encrypt?: boolean
 }
 
-export const IDLE_IN_TRANSACTION = 300_000
-
 /** Connection-string parameters pg sends as start-up settings, which Postgres applies after `options`. */
 const STARTUP_SETTINGS = ['statement_timeout', 'lock_timeout', 'idle_in_transaction_session_timeout', 'client_encoding', 'replication']
 
@@ -52,27 +51,16 @@ const STARTUP_SETTINGS = ['statement_timeout', 'lock_timeout', 'idle_in_transact
  * without the guard seeing. Settings in the connection string's own
  * `options` are kept, before Sosie's, so Sosie's win; start-up settings in
  * the connection string, which Postgres would apply after Sosie's, are dropped.
+ * Where the server does not take them so, each transaction sets them: see LocalSettings.
  */
 export function config(upstream: URL, { statementTimeout, encrypt }: UpstreamOptions): pg.ClientConfig {
   const url = new URL(upstream.href)
   const own = url.searchParams.get('options') ?? ''
   for (const name of ['options', ...STARTUP_SETTINGS]) url.searchParams.delete(name)
-  const settings = [
-    own,
-    '-c default_transaction_read_only=on',
-    `-c statement_timeout=${statementTimeout}`,
-    // A transaction an agent leaves open holds locks on the database: it ends after five idle minutes.
-    `-c idle_in_transaction_session_timeout=${IDLE_IN_TRANSACTION}`,
-    '-c DateStyle=ISO,MDY',
-    '-c IntervalStyle=postgres',
-    '-c bytea_output=hex',
-    // How Postgres reads a statement's text: Sosie's parser reads it the same way.
-    '-c standard_conforming_strings=on',
-    '-c client_encoding=UTF8',
-  ]
+  const options = [own, ...[...settings(statementTimeout)].map(([name, value]) => `-c ${name}=${value.replaceAll(' ', '')}`)]
   return {
     connectionString: url.href,
-    options: settings.join(' ').trim(),
+    options: options.join(' ').trim(),
     application_name: 'sosie',
     connectionTimeoutMillis: 10_000,
     ...(encrypt !== undefined && { ssl: encrypt ? { rejectUnauthorized: false } : false }),
@@ -115,6 +103,16 @@ export function reason(error: unknown, upstream: URL): string {
   return message
 }
 
+/** Whether a session runs with Sosie's settings because it started with them: no reset undoes those. */
+async function started(client: pg.Client, statementTimeout: number): Promise<boolean> {
+  const wanted = settings(statementTimeout)
+  const { rows } = await client.query<{ name: string; setting: string }>(
+    "SELECT name, setting FROM pg_catalog.pg_settings WHERE source OPERATOR(pg_catalog.=) 'client'",
+  )
+  const taken = new Map(rows.map(({ name, setting }) => [name, setting]))
+  return [...wanted].every(([name, value]) => taken.get(name) === value)
+}
+
 /**
  * One read-only session upstream, per client. pg's Client connects it (TLS,
  * passwords, SCRAM); after that, Sosie speaks the protocol on it message by
@@ -127,7 +125,12 @@ export class Upstream {
   #waiting: { resolve: (m: UpstreamMessage) => void; reject: (e: Error) => void } | undefined
   #failure: Error | undefined
 
-  private constructor(client: pg.Client, readonly parameters: Map<string, string>) {
+  private constructor(
+    client: pg.Client,
+    readonly parameters: Map<string, string>,
+    /** What each transaction has to set, in a session that did not start with Sosie's settings. */
+    readonly local: LocalSettings | undefined,
+  ) {
     this.#client = client
     this.#con = (client as unknown as { connection: PgConnection }).connection
     for (const event of CLIENT_EVENTS) this.#con.removeAllListeners(event)
@@ -145,7 +148,12 @@ export class Upstream {
     )
     client.on('error', () => {})
     await client.connect()
-    return new Upstream(client, parameters)
+    try {
+      return new Upstream(client, parameters, (await started(client, options.statementTimeout)) ? undefined : new LocalSettings(options.statementTimeout))
+    } catch (error) {
+      await client.end().catch(() => {})
+      throw error
+    }
   }
 
   /**

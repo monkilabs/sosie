@@ -132,6 +132,10 @@ One connection upstream per client, read-only from its start, with:
 | `idle_in_transaction_session_timeout` | 5 min, so a transaction an agent leaves open does not hold locks |
 | Rows per query | `max-rows`, 1,000 by default; a result cut at the cap ends with a notice |
 
+**Behind a connection pooler.** A pooler may drop the settings a client asks for when it connects, as Supabase's does.
+Sosie checks, and then sets them at the start of every transaction instead. They end with it, so a connection that the
+pooler gives to another program next is as it was.
+
 ## Query by what you saw
 
 A fake in a query is turned back into its real value before the query runs, as a constant or a parameter. A statement
@@ -157,6 +161,7 @@ SELECT o.id, o.total FROM orders o JOIN users u ON u.id = o.user_id WHERE u.emai
 | A view's column that selects a table's column unchanged | A fake in that column's domain |
 | `count(…)` over rows from tables | Unchanged: it holds no value from a row. Also from a subquery, a CTE or every arm of a `UNION`, in a cast to a number or text, and in `coalesce(n, 0)` |
 | A constant the client wrote | Unchanged |
+| A column of a `UNION`, `INTERSECT` or `EXCEPT` | Unchanged where every arm names a field that passes, or a constant; a fake by its field where every arm has the same field; otherwise a fake by its type |
 | `jsonb_typeof(…)` and `json_typeof(…)` | Unchanged: `object`, `array`, `string` and the like |
 | A system catalog's column | Unchanged |
 | A path into a json column (`profile->'address'`, `profile #> '{work,0}'`, `profile->>'city'`) | The column's JSON from there: its word keys kept, its leaves the fakes they are in the whole column |

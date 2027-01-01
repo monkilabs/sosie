@@ -185,6 +185,7 @@ describe('the guard', () => {
     expect(check('SELECT count(*) FROM users UNION SELECT 1').targets).toEqual(['count'])
     expect(check("SELECT 'users', count(*) FROM users UNION ALL SELECT email, id FROM users").targets).toEqual(['other', 'other'])
     expect(check('SELECT count(*) FROM users UNION SELECT * FROM orders').targets).toEqual(undefined)
+    expect(check('SELECT email FROM users UNION SELECT id::text FROM users').targets).toEqual(['other'])
     // Only Postgres's own count passes.
     expect(check('SELECT public.count(email) FROM users').targets).toEqual(['other'])
     // A count of rows made from a value is that value.

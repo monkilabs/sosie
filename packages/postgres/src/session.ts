@@ -7,6 +7,7 @@ import { backend, Reader, type ColumnDescription, type FrontendMessage, type Rep
 import { fakeRow, planColumns, type ColumnPlan } from './results.js'
 import { print, rewriteConsts, rewriteParam } from './rewrite.js'
 import type { Catalog } from './schema.js'
+import type { Change } from './settings.js'
 import { Upstream, type UpstreamMessage } from './upstream.js'
 
 export interface SessionContext {
@@ -32,6 +33,8 @@ interface Prepared {
   scope: RequestScope
   /** Each parameter's type, as Parse declared it or Describe told; 0 or missing until known. */
   paramTypes: number[]
+  /** What it does to a setting that Sosie sets in each transaction. */
+  change?: Change
 }
 
 interface Portal {
@@ -50,6 +53,9 @@ interface Portal {
 
 /** Stops a request: Sosie's own refusal, or an upstream error already relayed. */
 class Stop extends Error {}
+
+/** The statement and the portal that set Sosie's settings in a transaction: the client's unnamed ones are its own. */
+const SETTINGS = 'sosie_settings'
 
 const EMPTY: Analysis = { catalogOnly: true, command: 'SELECT', consts: [], params: new Map() }
 const FATAL_UNREACHABLE = 'Sosie cannot reach its upstream database. The terminal running Sosie says why.'
@@ -88,6 +94,8 @@ export class Session {
   /** The client may have changed search_path: a table's name alone no longer says which table it is. */
   #pathMoved = false
   #skipping = false
+  /** The transaction there is has Sosie's settings, or none is needed: see #settle. */
+  #settled = false
   /** Since the last Sync: Sosie refused something, or upstream reported an error. */
   #refused = false
   #failed = false
@@ -145,7 +153,8 @@ export class Session {
     const unrecognized = Object.keys(startup.params).filter((k) => k.startsWith('_pq_.'))
     if (startup.minor > 0 || unrecognized.length) this.#write(backend.negotiateProtocolVersion(0, unrecognized))
     this.#write(backend.authenticationOk())
-    const parameters = new Map([...this.#up.parameters].filter(([name]) => REPORTED.has(name)))
+    const { local } = this.#up
+    const parameters = new Map([...this.#up.parameters].filter(([name]) => REPORTED.has(name)).map(([name, value]) => [name, local?.reported(name, value) ?? value]))
     parameters.set('session_authorization', startup.params.user ?? 'sosie')
     this.#appName = startup.params.application_name ?? ''
     parameters.set('application_name', this.#appName)
@@ -210,6 +219,7 @@ export class Session {
     try {
       for (const { stmt, text: sent } of statements) {
         const prepared = this.#prepare(stmt, sent)
+        await this.#settle(prepared)
         up.parse('', prepared.text, [])
         up.bind('', '', [])
         up.describe('P', '')
@@ -244,6 +254,7 @@ export class Session {
       ? this.#prepare(statements[0].stmt, text)
       : { sent: text, text, analysis: EMPTY, scope: this.#ctx.faker.request(text), paramTypes: [] }
     prepared.paramTypes = [...types]
+    await this.#settle(prepared)
     this.#up!.parse(name, prepared.text, types)
     this.#up!.flush()
     await this.#expect('parseComplete', prepared.scope, prepared)
@@ -256,6 +267,7 @@ export class Session {
     if (!prepared) return this.#refuse({ code: '26000', message: `prepared statement "${message.statement}" does not exist` })
     const bad = [...message.formats, ...message.results].find((f) => f !== 0 && f !== 1)
     if (bad !== undefined) return this.#refuse({ code: '22023', message: `unsupported format code: ${bad}` })
+    await this.#settle(prepared)
     const format = (i: number) => (message.formats.length === 1 ? message.formats[0] : (message.formats[i] ?? 0))
     // A parameter sent in binary is read back to text by its type, so a fake in it turns back like one sent as text.
     if (message.params.some((p, i) => p !== null && format(i) === 1 && !prepared.paramTypes[i])) await this.#describeParams(message.statement, prepared)
@@ -323,6 +335,7 @@ export class Session {
   async #execute(name: string, maxRows: number): Promise<void> {
     const portal = this.#portals.get(name)
     if (!portal) return this.#refuse({ code: '34000', message: `portal "${name}" does not exist` })
+    await this.#settle(portal.prepared)
     if (!portal.columns) {
       // The client did not ask for the columns; Sosie needs them to fake the rows.
       this.#up!.describe('P', name)
@@ -356,10 +369,46 @@ export class Session {
     this.#up!.sync()
     // Work deferred to the end of a transaction may read rows: its errors are treated as those of a read.
     const ready = await this.#expect('readyForQuery', this.#ctx.faker.request(), undefined, true)
+    // Nothing runs in a failed transaction until it ends; outside one, the next statement starts another.
+    if (ready.status !== 'T') this.#settled = ready.status === 'E'
     this.#write(backend.readyForQuery(ready.status as string))
   }
 
   /* Shared steps. */
+
+  /**
+   * Before anything else of a transaction goes upstream, where the session did not start with Sosie's settings: set
+   * them for that transaction. Postgres takes what comes up to a Sync as one, and a BEGIN in it goes on with the same,
+   * so they hold in both, and end with it. A transaction that cannot be made read-only ends the session.
+   */
+  async #settle({ analysis }: Prepared): Promise<void> {
+    const up = this.#up!
+    // DISCARD ALL has to be alone in its transaction. It reads nothing, and runs nobody's code.
+    if (!up.local || this.#settled || analysis.command === 'DISCARD') return
+    const statements = up.local.statements()
+    for (const sql of statements) {
+      up.parse(SETTINGS, sql, [])
+      up.bind(SETTINGS, SETTINGS, [])
+      up.execute(SETTINGS, 0)
+      up.close('P', SETTINGS)
+      up.close('S', SETTINGS)
+    }
+    up.flush()
+    for (let left = statements.length * 2; left; ) {
+      const message = await up.next()
+      if (message.name === 'closeComplete') left--
+      // Not relayed: what the client is told of these settings is what they are now, and Postgres warns that SET LOCAL
+      // outside a BEGIN does nothing, though it does up to the Sync.
+      else if (message.name === 'error') throw new Error(`Sosie could not make a transaction read-only: ${String(message.message)}`)
+    }
+    this.#settled = true
+  }
+
+  /** A statement went through: what it did to the transaction, and to a setting of the session. */
+  #done({ analysis, change }: Prepared): void {
+    if (analysis.ends) this.#settled = false
+    if (change) this.#up!.local?.changed(change)
+  }
 
   /** Check a statement and turn the fakes in it back into real values. */
   #prepare(stmt: Parsed['stmt'], sent: string): Prepared {
@@ -378,7 +427,20 @@ export class Session {
     const scope = faker.request(sent)
     if (analysis.own) scope.own = analysis.own
     const changed = !analysis.catalogOnly && rewriteConsts(analysis, scope)
-    return { sent, text: changed ? print(stmt) : sent, analysis, scope, paramTypes: [] }
+    const { sets } = analysis
+    return {
+      sent,
+      text: changed ? print(stmt) : sent,
+      analysis,
+      scope,
+      paramTypes: [],
+      ...(sets && {
+        change: {
+          ...(sets.name !== undefined && { name: sets.name }),
+          ...(sets.value && { sql: print({ VariableSetStmt: { ...stmt.VariableSetStmt, is_local: true } }) }),
+        },
+      }),
+    }
   }
 
   /** The portal's columns, how each is faked, and the codec of each the client asked for in binary. */
@@ -466,7 +528,10 @@ export class Session {
         )
         return this.#write(backend.commandComplete(`${command} ${allowed}`))
       }
-      if (message.name === 'commandComplete') return this.#write(backend.commandComplete(message.text as string))
+      if (message.name === 'commandComplete') {
+        this.#done(portal.prepared)
+        return this.#write(backend.commandComplete(message.text as string))
+      }
       if (message.name === 'emptyQuery') return this.#write(backend.emptyQuery())
       return this.#write(simple ? backend.commandComplete(`${command} ${count}`) : backend.portalSuspended())
     }
@@ -494,7 +559,8 @@ export class Session {
         case 'parameterStatus':
           if (message.parameterName !== 'session_authorization') {
             const name = message.parameterName as string
-            this.#write(backend.parameterStatus(name, this.#reported(name, String(message.parameterValue ?? ''), scope, prepared)))
+            const value = String(message.parameterValue ?? '')
+            this.#write(backend.parameterStatus(name, this.#reported(name, this.#up!.local?.reported(name, value) ?? value, scope, prepared)))
           }
           continue
         case 'notification':
