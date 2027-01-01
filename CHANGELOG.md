@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.9.1, 1 January 2027
+
+Postgres: read-only behind a connection pooler too, and fields that pass do so through a `UNION`. Nothing in `sosie.yml`
+needs changing.
 
 - **Behind a connection pooler**, Postgres sessions are read-only and have Sosie's timeouts also where the pooler drops
   the settings a client asks for when it connects, as Supabase's does. Sosie then sets them in every transaction, and
