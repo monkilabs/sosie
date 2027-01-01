@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.2, 1 January 2027
+
+Sosie says which Node it needs. Nothing in `sosie.yml` needs changing.
 
 - On a Node too old to run it, such as Node 20, Sosie says which one it needs, and ends with 2. Before, it printed a
   stack trace about `node:sqlite` and ended with 1, which from `sosie scan` means a real value was found.
