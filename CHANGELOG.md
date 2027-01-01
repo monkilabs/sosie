@@ -2,9 +2,8 @@
 
 ## 1.0.0, 2 January 2027
 
-Sosie is stable: what you set up with 1.0 keeps working in every 1.x. Since 0.9.1, connections to MySQL and MongoDB on
-another machine are encrypted too, and `references` holds in sources that learn their fields. Nothing in `sosie.yml`
-needs changing.
+Sosie is stable: what you set up with 1.0 keeps working in every 1.x. Nothing in `sosie.yml` needs changing, and the code
+is 0.9.2's.
 
 **What 1.0 promises.** Only a 2.0 may break these:
 
@@ -22,7 +21,10 @@ needs changing.
 - **What gets through.** When a real value or a write could slip past Sosie, the fix may fake or refuse what passed
   before, in any release.
 
-**What changed since 0.9.1:**
+## 0.9.2, 2 January 2027
+
+Connections to MySQL and MongoDB on another machine are encrypted, and `references` holds in sources that learn their
+fields. Nothing in `sosie.yml` needs changing, unless your MongoDB server wants a certificate of its clients: see below.
 
 - **Encrypted by default, MySQL and MongoDB too.** Sosie encrypts its connection to a server on another machine, as it
   does for Postgres since 0.9.0. Before, it did so only if the connection string asked, and said nothing when it didn't.
@@ -32,6 +34,9 @@ needs changing.
 - MySQL: the usual login to another machine works without anything in the connection string, where the server has TLS.
   Before, it stopped with "this login needs TLS".
 - MongoDB: a server that takes only encrypted connections is connected to without `tls=true`.
+- MongoDB: a server that takes TLS, and then wants a certificate of the client's, now stops Sosie with an error. Add
+  `tls=true&tlsCertificateKeyFile=/path/to/client.pem` to the connection string, or `tls=false` to connect unencrypted as
+  before.
 - **`references`** holds where Sosie learns the fields as values come: in MongoDB without a validator, and in an API
   without an OpenAPI document. Before, a field that references an email, a phone number, a name, a city or the like showed
   other fakes than that field, and a search by them found nothing. A value that Sosie has faked before gets a new fake in
