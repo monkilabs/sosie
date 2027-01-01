@@ -172,6 +172,7 @@ packages/
     fake.ts          the data, every leaf faked by its schema field
     mcp.ts           the graphql tool
   cli/src/
+    bin.ts           what sosie runs: it loads cli.ts, or says which Node Sosie needs on one too old to load it
     cli.ts           sosie, sosie init, sosie mcp, sosie scan
     init.ts          sosie init: the first source, asked for at a hidden prompt, and the sosie.yml that names it
     sources.ts       the sources this CLI knows
@@ -333,7 +334,8 @@ error (an unknown command or flag; a flag an earlier version took, which says wh
 `sosie.yml` and no terminal to write one in; a variable `sosie.yml` names, not set, and no terminal to type it;
 `sosie init` where `sosie.yml` names its sources already; a source to send a variable not allowed yet, and no terminal
 to ask in; a prompt cancelled or ended; a `scan` with nothing to scan
-or no store to compare with). The command is the first word that is no flag.
+or no store to compare with), and on a Node too old to load Sosie, which gets one line naming the Node it needs. The
+command is the first word that is no flag.
 
 The connection strings are never arguments, which show in shell history and in the process list, where an agent can
 read them; nor written in `sosie.yml`, which is committed. `sosie.yml` names the variables that hold them, and Sosie

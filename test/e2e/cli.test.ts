@@ -15,7 +15,7 @@ import { startApi, TOKEN } from './api.js'
 import { canariesIn } from './canaries.js'
 import { SDL, startGraphql } from './graphql-api.js'
 
-const CLI = fileURLToPath(new URL('../../packages/cli/dist/cli.js', import.meta.url))
+const CLI = fileURLToPath(new URL('../../packages/cli/dist/bin.js', import.meta.url))
 const VERSION: string = JSON.parse(readFileSync(new URL('../../packages/cli/package.json', import.meta.url), 'utf8')).version
 if (!existsSync(CLI)) throw new Error('Build the packages first: npm run build')
 
@@ -697,6 +697,32 @@ describe('sosie, in a terminal', () => {
 describe('sosie, when something is wrong', () => {
   const home = mkdtempSync(join(tmpdir(), 'sosie-cli-'))
   const empty = () => mkdtempSync(join(tmpdir(), 'sosie-empty-project-'))
+
+  it('says which Node it needs on one too old to load it, with 2, and hides no error on one that is new enough', () => {
+    // This Node, giving this version, and without node:sqlite, as Node 20 is.
+    const on = (version: string, sqlite: boolean, ...args: string[]) => {
+      const old = `import { registerHooks } from 'node:module'
+        Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '${version}' } })
+        registerHooks({ resolve(name, context, next) {
+          if (name === 'node:sqlite' && !${sqlite}) throw new Error('No such built-in module: node:sqlite')
+          return next(name, context)
+        } })`
+      return spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(old)}`, CLI, ...args], { env: env({ SOSIE_HOME: home }), encoding: 'utf8', timeout: 20_000 })
+    }
+    const needs = /\d+/.exec(JSON.parse(readFileSync(new URL('../../packages/cli/package.json', import.meta.url), 'utf8')).engines.node)![0]
+    for (const args of [[], ['mcp'], ['scan', '.'], ['--version']]) {
+      const result = on('20.20.2', false, ...args)
+      expect(result.stderr).toBe(`  ✗ Sosie needs Node ${needs} or later, and this is Node 20.20.2. Get a newer one at https://nodejs.org\n`)
+      expect(result.stdout).toBe('')
+      // Never 1: from sosie scan, that is a real value found.
+      expect(result.status).toBe(2)
+    }
+    // An older Node that has all Sosie loads runs it.
+    expect(on('22.24.0', true, '--version')).toMatchObject({ status: 0, stdout: `${VERSION}\n` })
+    const broken = on(`${needs}.0.0`, false, '--version')
+    expect(broken.status).toBe(1)
+    expect(broken.stderr).toContain('No such built-in module: node:sqlite')
+  })
 
   it('says how to write sosie.yml when there is none, and no terminal to write it in', () => {
     const result = run([], { SOSIE_HOME: home }, empty())

@@ -35,7 +35,7 @@
     "node": ">=24"
   },
   "bin": {
-    "sosie": "dist/cli.js"
+    "sosie": "dist/bin.js"
   },
   "files": [
     "dist"

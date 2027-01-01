@@ -9,7 +9,7 @@ import mysql2 from 'mysql2/promise'
 import { expect, inject, it } from 'vitest'
 import { canariesIn } from '../canaries.js'
 
-const CLI = fileURLToPath(new URL('../../../packages/cli/dist/cli.js', import.meta.url))
+const CLI = fileURLToPath(new URL('../../../packages/cli/dist/bin.js', import.meta.url))
 if (!existsSync(CLI)) throw new Error('Build the packages first: npm run build')
 
 it('starts in front of MySQL from the command, says where clients connect, and serves them fakes, over MCP too', async () => {

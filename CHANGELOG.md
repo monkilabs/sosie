@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On a Node too old to run it, such as Node 20, Sosie says which one it needs, and ends with 2. Before, it printed a
+  stack trace about `node:sqlite` and ended with 1, which from `sosie scan` means a real value was found.
+
 ## 0.8.1, 30 December 2026
 
 MySQL works again on a new install. Nothing in `sosie.yml` needs changing, unless a MySQL address in it has an `ssl-mode`:
