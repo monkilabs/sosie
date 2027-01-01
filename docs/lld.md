@@ -57,17 +57,20 @@ that version, never a range, moves [the plugin](#the-plugin) with them, and date
 So `@sosie/cli` at a version, which the plugin runs, installs Sosie's own code at that version only. Its merge publishes
 it. CI's `release` job runs on each push to `main`, once every other job passed on that commit:
 `scripts/release-plan.mjs` finds the packages' version, and when the push moved it and no tag names it, the job
-publishes each package with provenance, the core first and the CLI last (`scripts/release.mjs --checked`), then tags
-the commit `v<version>` and makes its GitHub Release, "Sosie <version>": the CHANGELOG's section, then how to install
-it. Any other push releases nothing, a change to the docs, a README or the code alike: the plan compares the version
+publishes each package with provenance, the core first and the CLI last, once npm serves all the others
+(`scripts/release.mjs --checked`), then tags the commit `v<version>` and makes its GitHub Release, "Sosie <version>":
+the CHANGELOG's section, then how to install it. Any other push releases nothing, a change to the docs, a README or the code alike: the plan compares the version
 with the commit before the push, even while a version is not released yet. It publishes with npm's trusted
 publishing: each `@sosie` package trusts this repository's `ci.yml`, and the run's own OIDC token is the credential,
 so no npm token is stored. It checks first that GitHub hands the run that token, and that its npm can use it. It
 stops with nothing published when the tags or the commit before the push cannot be read, at a version below the
 latest tag or a prerelease (npm would serve either as the latest), and when the CHANGELOG has no section for the
 version; `test/release.test.ts` fails the pull request before that, at a package left at another version or a section
-not dated. Publishing ends only once npm serves every package it published, after up to 10 minutes of asking: npm takes
-minutes to serve a version it took, and until then answers that it has none, to the MCP Registry, which the job
+not dated. npm serves a package once it lists the version and its archive downloads. It takes minutes to list a version
+it took, and the archive can come minutes later still; until then `npm install` fails with a 404. So the CLI, whose
+publish makes the version the one `npx @sosie/cli` takes, waits for the packages it needs, for up to 10 minutes of
+asking; when one does not come, the CLI stays at the version before. Publishing ends only once npm serves the CLI too,
+after up to 10 minutes more: until then npm answers that it has no such version, to the MCP Registry, which the job
 lists the version in next, and to a re-run, which would publish it again. The registry reads npm itself, and may be
 told so a while longer: its listing (`scripts/mcp-registry.mjs`) is tried again, for up to 10 minutes, while the
 registry's refusal says it is worth retrying. A job that stops partway is re-run: it passes over the packages on npm
