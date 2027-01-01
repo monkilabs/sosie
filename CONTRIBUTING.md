@@ -19,7 +19,7 @@ git clone https://github.com/monkilabs/sosie
 cd sosie
 npm ci
 npm run build
-node packages/cli/dist/cli.js     # the Sosie you just built
+node packages/cli/dist/bin.js     # the Sosie you just built
 ```
 
 `npm run check` runs the type check and every test. It starts Postgres, MySQL and MongoDB by itself, from their own binaries, which it downloads the first time. The `psql` tests run when `psql` is on the PATH, or at `PSQL`.
