@@ -9,7 +9,7 @@ export interface Catalog {
   /** A result column's table OID and column number, to its field. */
   columns: Map<string, Field>
   /** A relation by schema and name, for resolving column references in a query. */
-  relations: Map<string, { entity: Entity; byName: Map<string, Field> }>
+  relations: Map<string, KnownRelation>
   /** Labels of each enum type, by type OID: for computed values of an enum type. */
   enums: Map<number, string[]>
   /** How each type is sent in binary, by OID: for clients that ask for binary results or send binary parameters. */
@@ -32,10 +32,21 @@ export interface Catalog {
   /** Whether the login is a superuser or may replicate. */
   admin: boolean
   /**
-   * Tables whose row security the login is subject to: `hidden`, with no policy at all, of which it sees no row (row
-   * security on and no policy); `limited`, with policies, of which it sees the rows they allow.
+   * Tables whose row security the login is subject to, by name: `hidden`, where no policy lets it read, of which it
+   * sees no row; `limited`, of which it sees the rows its policies allow.
    */
-  rowSecurity: { hidden: number; limited: number }
+  rowSecurity: { hidden: string[]; limited: string[] }
+  /** The schemas a table's name alone is looked for in, in order, as the login's sessions start. */
+  path: string[]
+}
+
+export interface KnownRelation {
+  /** As an entity is named: table, or schema.table outside public. */
+  name: string
+  entity: Entity
+  byName: Map<string, Field>
+  /** Row security hides all its rows from the login, or those its policies do not allow. */
+  hidden?: 'all' | 'some'
 }
 
 export interface RelationRow {
@@ -44,6 +55,10 @@ export interface RelationRow {
   relname: string
   relkind: string
   parent: number | null
+  /** Whether the login may read it; absent in tests that build a catalog by hand. */
+  readable?: boolean
+  /** Row security applies to the login: whether a policy lets it read any row. */
+  policed?: boolean | null
 }
 
 export interface ColumnRow {
@@ -81,7 +96,19 @@ const SYSTEM = `n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspn
 export async function readCatalog(client: pg.Client): Promise<Catalog> {
   const relations = await client.query<RelationRow>(`
     SELECT c.oid::int AS oid, n.nspname, c.relname, c.relkind,
-           (SELECT i.inhparent::int FROM pg_inherits i WHERE i.inhrelid = c.oid AND c.relispartition) AS parent
+           (SELECT i.inhparent::int FROM pg_inherits i WHERE i.inhrelid = c.oid AND c.relispartition) AS parent,
+           has_schema_privilege(n.oid, 'USAGE') AND has_any_column_privilege(c.oid, 'SELECT') AS readable,
+           -- Row security applies to a login that is not the table's owner (unless the table forces it on its owner
+           -- too), and neither is a superuser nor has BYPASSRLS. It sees no row without a policy that allows some: for
+           -- SELECT or for all, permissive, and given to everyone (role 0) or to a role the login is in.
+           CASE WHEN c.relkind IN ('r', 'p') AND c.relrowsecurity
+                 AND (c.relforcerowsecurity OR NOT pg_has_role(c.relowner, 'USAGE'))
+                 AND NOT EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND (r.rolsuper OR r.rolbypassrls))
+           THEN EXISTS (
+             SELECT 1 FROM pg_policy p, unnest(p.polroles) AS role
+             WHERE p.polrelid = c.oid AND p.polpermissive AND p.polcmd IN ('r', '*')
+               AND CASE WHEN role = 0 THEN true ELSE pg_has_role(role, 'USAGE') END)
+           END AS policed
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND ${SYSTEM}
     ORDER BY n.nspname, c.relname`)
@@ -143,16 +170,7 @@ export async function readCatalog(client: pg.Client): Promise<Catalog> {
     SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('r', 'p') AND ${SYSTEM}
       AND has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')`)
-  // Row security applies to a login that can read the table, is not its owner (unless the table forces it on its
-  // owner too), and neither is a superuser nor has BYPASSRLS.
-  const rowSecurity = await client.query<{ hidden: number; limited: number }>(`
-    SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid))::int AS hidden,
-           count(*) FILTER (WHERE EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid))::int AS limited
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind IN ('r', 'p') AND ${SYSTEM} AND c.relrowsecurity
-      AND has_table_privilege(c.oid, 'SELECT')
-      AND (c.relforcerowsecurity OR NOT pg_has_role(c.relowner, 'USAGE'))
-      AND NOT EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND (r.rolsuper OR r.rolbypassrls))`)
+  const path = await client.query<{ path: string[] }>('SELECT current_schemas(false)::text[] AS path')
 
   return buildCatalog({
     relations: relations.rows,
@@ -169,7 +187,7 @@ export async function readCatalog(client: pg.Client): Promise<Catalog> {
     system: system.rows.map((r) => r.relname),
     writable: writable.rows[0]?.count ?? 0,
     admin: role.rows[0]?.admin ?? false,
-    rowSecurity: rowSecurity.rows[0] ?? { hidden: 0, limited: 0 },
+    path: path.rows[0]?.path ?? [],
   })
 }
 
@@ -207,7 +225,14 @@ export interface CatalogRows {
   system: string[]
   writable: number
   admin: boolean
-  rowSecurity?: { hidden: number; limited: number }
+  path?: string[]
+}
+
+/** What describe says of a table whose rows do not all reach the login. */
+const UNREADABLE = "Sosie's login may not read this table: a query on it is an error."
+const ROWS_HIDDEN = {
+  all: "Row security hides every row of this table from Sosie's login: an answer without rows does not mean that the table is empty.",
+  some: "Row security shows Sosie's login only the rows its policies allow: answers, counts included, leave the rest out.",
 }
 
 /** The neutral schema from catalog rows: field ids are table.column, or schema.table.column outside public. */
@@ -249,8 +274,11 @@ export function buildCatalog(rows: CatalogRows): Catalog {
     views: 0,
     writable: rows.writable,
     admin: rows.admin,
-    rowSecurity: rows.rowSecurity ?? { hidden: 0, limited: 0 },
+    rowSecurity: { hidden: [], limited: [] },
+    path: rows.path ?? ['public'],
   }
+  /** What row security hides of a table the login may read. */
+  const hiddenOf = (r: RelationRow) => (r.readable === false || r.policed == null ? undefined : r.policed ? 'some' : 'all')
 
   const fieldsByOid = new Map<number, Map<number, Field>>()
   for (const relation of rows.relations) {
@@ -263,8 +291,11 @@ export function buildCatalog(rows: CatalogRows): Catalog {
         type: c.atttypid !== undefined && types.size ? typeOf(c.atttypid, c.atttypmod) : neutralType(c, rows.enums),
       }),
     )
-    const entity: Entity = { id, name: relation.relname, fields }
+    const hidden = hiddenOf(relation)
+    const note = relation.readable === false ? UNREADABLE : hidden && ROWS_HIDDEN[hidden]
+    const entity: Entity = { id, name: relation.relname, fields, ...(note && { note }) }
     catalog.schema.entities.push(entity)
+    if (hidden) catalog.rowSecurity[hidden === 'all' ? 'hidden' : 'limited'].push(id)
     if (relation.relkind === 'v' || relation.relkind === 'm') catalog.views++
     else catalog.tables++
     fieldsByOid.set(relation.oid, new Map((columnsOf.get(relation.oid) ?? []).map((c, i) => [c.attnum, fields[i]!])))
@@ -320,7 +351,10 @@ export function buildCatalog(rows: CatalogRows): Catalog {
     const fields = fieldsByOid.get(relation.oid)
     const entity = catalog.schema.entities.find((e) => e.id === entityId(relation.parent === null ? relation : byOid.get(relation.parent)!))
     if (!fields || !entity) continue
+    const hidden = hiddenOf(relation)
     catalog.relations.set(`${relation.nspname}.${relation.relname}`, {
+      name: entityId(relation),
+      ...(hidden && { hidden }),
       entity,
       byName: new Map([...fields.values()].map((f) => [f.name, f])),
     })

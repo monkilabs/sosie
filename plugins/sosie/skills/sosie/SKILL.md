@@ -50,8 +50,8 @@ Never connect to the real database or API directly, even when you could.
   `/users/87`, a query parameter such as `?email=`, a GraphQL argument, a MongoDB filter such as
   `{"_id": {"$oid": "…"}}`) is turned back into the real value before the query runs. Following a link an API
   returned reads the record it names. A page's number (`page=2`, `limit`, `offset`) is sent as you wrote it.
-- **The shape is real.** Types, formats, which values are null, the rows a query returns and SQL's `count(…)` are
-  real. A count or a page number in an API's body (`total`, `page`) is a field's value, and faked. Dates are shifted
+- **The shape is real.** Types, formats, which values are null, the rows a query returns and a SQL `count(…)` of a
+  table's rows are real. A count or a page number in an API's body (`total`, `page`) is a field's value, and faked. Dates are shifted
   by up to a year; numbers keep their sign, digits and scale.
 
 ## Why a result can look wrong
@@ -61,9 +61,14 @@ This is how Sosie works, not a bug, and not a reason to work around it.
 - **Order and ranges follow the real values.** `ORDER BY` sorts by them, so the fakes come back out of order; `>`, `<`
   and `BETWEEN` compare them.
 - **Partial matches find nothing.** `LIKE '%van%'` and other partial matches filter the real values, so a piece of a
-  fake matches nothing. Compare whole values.
+  fake matches nothing. Compare whole values. On Postgres, a whole fake is also found in another case and inside a
+  pattern: `lower(email) = '…'`, `email ILIKE '%…%'`, `profile @> '{"email": "…"}'`.
 - **Computed values are faked by type.** `length(email)`, `max(id)` and `sum(total)` are fakes of the computed value,
-  not computed from the fakes you saw. `count(…)` passes.
+  not computed from the fakes you saw. `count(…)` passes: on Postgres also from a subquery or a CTE, in a cast, and in
+  `coalesce(n, 0)`; on MySQL and SQL Server only as a column of its own. A count of rows that a value made is a fake
+  (`jsonb_array_elements`, `unnest`, `generate_series`, a recursive CTE), and so is what you compute from a count.
+- **No rows may mean hidden rows.** A Postgres table can hide rows from Sosie's login by row level security. The answer
+  then has a notice, and `describe` a `note` on the table. Tell the developer; don't report the table as empty.
 - **JSON that a query builds is computed too.** An `id` inside `json_agg(…)`, `json_build_object(…)` or `to_json(…)` is not
   the fake that the column `id` shows: it points at another row, and looking it up finds somebody else. Select the columns
   themselves, with a join, and put them together yourself.
@@ -111,6 +116,8 @@ Code written against the fakes runs unchanged on the real data: the same tables,
     - countries.*
   format:
     users.handle: username
+  references:
+    sessions.account: users.id
   sources:
     app:
       upstream: ${APP_URL}
@@ -119,7 +126,9 @@ Code written against the fakes runs unchanged on the real data: the same tables,
   A field's id is `table.column` for Postgres, MySQL and SQL Server (`schema.table.column` outside the default schema),
   `collection.path` for MongoDB (`users.address.city`),
   `Schema.property` for REST with an OpenAPI document (`entity.key` without one) and `Type.field` for GraphQL;
-  `describe` lists them. A rule at the top holds for every source that has the table; under a source, for that one.
+  `describe` lists them. When one thing shows two fakes in two fields that should join, `references` says that one holds
+  the other's values; inside a JSON column, add the keys: `users.profile.city: users.city`. A rule at the top holds
+  for every source that has the table; under a source, for that one.
   Sosie reads `sosie.yml` when it starts, so a change applies once the developer restarts it.
 
 ## Checking files for real values

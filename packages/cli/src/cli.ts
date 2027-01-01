@@ -24,6 +24,7 @@ import {
   unmetRules,
   upstreamHeaders,
   variablesOf,
+  withReferences,
   writeRunning,
   type Config,
   type Connection,
@@ -333,7 +334,7 @@ async function start(): Promise<void> {
   const entry = () => {
     const running: Running[] = plans.map((plan, i) => {
       const passing = new Set([...rules[i]!.pass, ...schemas[i]!.entities.flatMap((e) => e.fields.filter((f) => fakers[i]!.passes(f)).map((f) => f.id))])
-      return { name: plan.config.name, kind: plan.source.kind, address: addresses[i]!, schema: schemas[i]!, passing: [...passing] }
+      return { name: plan.config.name, kind: plan.source.kind, address: addresses[i]!, schema: withReferences(schemas[i]!, rules[i]!), passing: [...passing] }
     })
     writeRunning(home, running, process.pid, startedAt)
   }

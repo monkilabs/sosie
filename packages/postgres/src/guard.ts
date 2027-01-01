@@ -30,21 +30,36 @@ export interface Refusal {
 /** Where a constant or parameter is compared: a field, a catalog column, or something Sosie cannot tell. */
 export type Near = Field | 'catalog' | undefined
 
-export interface ConstRef {
-  /** The A_Const node, to rewrite in place. */
-  node: Node
-  near: Near
-  /** An array literal, '{1,2}', compared with = ANY. */
-  array: boolean
+/** How a constant or parameter is compared, where it is not equality as written. */
+export interface How {
+  /** lower(email) = '…', or upper: the column is folded, so the real value is too. */
+  fold?: 'lower' | 'upper'
+  /** lower(email) = lower('…'): the query folds what is sent, and only the fake's case is to be ignored. */
+  folded?: boolean
+  /** LIKE, or ILIKE, with its pattern: a whole fake in it, a % before or after it or not, is turned back. */
+  like?: 'case' | 'nocase'
+  /** data @> '{…}': a document, each fake in it turned back where it stands. */
+  json?: boolean
 }
 
 export interface ParamRef {
   near: Near
+  /** An array literal, '{1,2}', compared with = ANY. */
   array: boolean
+  how?: How
 }
 
-/** An item of the select list: count(…), a *, a column cast to another type (its field), or anything else. */
-export type Target = 'count' | 'star' | 'constant' | 'other' | Field
+export interface ConstRef extends ParamRef {
+  /** The A_Const node, to rewrite in place. */
+  node: Node
+}
+
+/**
+ * An item of a select list: count(…); a *; a constant the client wrote; the kind of a json value (jsonb_typeof); a
+ * column cast to another type, or a path into a json column (its field); or anything else. What a subquery, a CTE or a
+ * cast only hands on is what it was inside.
+ */
+export type Target = 'count' | 'star' | 'constant' | 'kind' | 'other' | Field
 
 export interface Analysis {
   refusal?: Refusal
@@ -54,13 +69,25 @@ export interface Analysis {
   command: string
   /** What each item of the select list is, to tell count(…) from values. */
   targets?: Target[]
+  /** The name each of them gives its column, where the query says it: a result whose names differ is not this list's. */
+  names?: (string | undefined)[]
   /** Constants compared with something; parameters by number. */
   consts: ConstRef[]
   params: Map<number, ParamRef>
+  /** Text the client wrote that is compared with nothing, such as a CASE's labels: its own words, in whatever comes back. */
+  own?: Set<string>
+  /** Tables the statement reads whose rows row security hides from the login. */
+  hidden?: { all: string[]; some: string[] }
+  /** It may change search_path: a table's name alone may then mean another from here on. */
+  movesPath?: boolean
 }
 
 export interface Limits {
   statementTimeout: number
+  /** The schemas a table's name alone is looked for in, in order; absent once the client may have changed them. */
+  path?: string[]
+  /** Whether a field passes: one that does is taken for a column only where no other table can be meant. */
+  passes?: (field: Field) => boolean
 }
 
 const WRITE: Refusal = { code: '25006', message: 'This statement changes data. Sosie is read-only.' }
@@ -252,15 +279,48 @@ export function analyze(stmt: Node, catalog: Catalog, limits: Limits): Analysis 
 interface Relation {
   alias?: string
   schema?: string
+  /** Empty for one the query cannot be seen to name, as a function's rows without an alias. */
   name: string
   fields?: Map<string, Field>
+  /**
+   * Which table it is: 'sure' where the query or search_path says its schema; 'likely' where the client may have
+   * changed search_path, and it is the one table of its name that was there when Sosie started.
+   */
+  known?: 'sure' | 'likely'
+  /** What a subquery or a CTE hands out; absent when Sosie cannot tell, as for a function's rows. */
+  columns?: Column[]
   catalog: boolean
+}
+
+/** A column of a select list: its name, where the query says it, and what it holds. */
+interface Column {
+  name?: string
+  target: Target
 }
 
 interface Scope {
   relations: Relation[]
-  ctes: Set<string>
+  ctes: Map<string, Column[] | undefined>
+  /** A join here merges columns (USING, NATURAL): one name may then hold either side's value. */
+  merged?: boolean
   parent?: Scope
+}
+
+/** What a select list hands on unchanged and that holds no value from a row. */
+const PLAIN = new Set<Target>(['count', 'constant', 'kind'])
+
+/** One side of a comparison. */
+interface Side {
+  /** The constant's or the parameter's node, without its casts. */
+  literal?: Node
+  /** That constant is in lower(…) or upper(…). */
+  folded?: 'lower' | 'upper'
+  /** A column, whatever Sosie makes of its name. */
+  column?: boolean
+  near?: Near
+  how?: How
+  /** A count: what is compared with it is a number, and no fake. */
+  counts?: boolean
 }
 
 class Analyzer {
@@ -270,6 +330,12 @@ class Analyzer {
   #rowsFromValues = false
   readonly #consts: ConstRef[] = []
   readonly #params = new Map<number, ParamRef>()
+  /** What is compared with a count: a number of its own, and no fake, unless the statement's counts are faked. */
+  readonly #counted: (() => void)[] = []
+  /** The columns each select read so far gives, by its node. */
+  readonly #columns = new Map<Node, Column[] | undefined>()
+  readonly #hidden = { all: new Set<string>(), some: new Set<string>() }
+  #movesPath = false
   /** The role views the statement reads, by the names that mean them in it. */
   readonly #roleViews = new Map<string, string>()
 
@@ -281,11 +347,11 @@ class Analyzer {
   statement(stmt: Node): Analysis {
     const [type, body] = Object.entries(stmt)[0] as [string, Node]
     let command = type.replace(/Stmt$/, '').toUpperCase()
-    let targets: Target[] | undefined
+    let columns: Column[] | undefined
     switch (type) {
       case 'SelectStmt':
         command = 'SELECT'
-        this.#select(body, undefined, (t) => (targets = t))
+        columns = this.#select(body, undefined)
         break
       case 'VariableShowStmt':
         this.#setting(String(body.name ?? '').toLowerCase())
@@ -340,15 +406,24 @@ class Analyzer {
         this.#refuse(WRITE)
     }
     if (this.#roleViews.size) this.#roleSettings(stmt)
-    // A count of rows a value made is that value.
-    if (targets && this.#rowsFromValues) targets = targets.map((t): Target => (t === 'count' ? 'other' : t))
+    // A count of rows a value made is that value, so it is faked, and what is compared with it may be its fake.
+    if (this.#rowsFromValues) for (const record of this.#counted) record()
+    const compared = new Set(this.#consts.map((c) => c.node))
+    const own = this.#data ? ownText(stmt, compared) : new Set<string>()
+    const { all, some } = this.#hidden
     return {
       ...(this.#refusal && { refusal: this.#refusal }),
       catalogOnly: !this.#data,
       command,
-      ...(targets && { targets }),
+      ...(columns && {
+        targets: columns.map(({ target }): Target => (target === 'count' && this.#rowsFromValues ? 'other' : target)),
+        names: columns.map(({ name }) => name),
+      }),
       consts: this.#consts,
       params: this.#params,
+      ...(own.size && { own }),
+      ...((all.size || some.size) && { hidden: { all: [...all], some: [...some] } }),
+      ...(this.#movesPath && { movesPath: true }),
     }
   }
 
@@ -358,6 +433,7 @@ class Analyzer {
 
   #set(body: Node): void {
     const name = String(body.name ?? '').toLowerCase()
+    if (name === 'search_path') this.#movesPath = true
     if (body.kind === 'VAR_RESET' && PROTECTED.has(name)) {
       return this.#refuse({ code: '42501', message: `Sosie keeps ${name} as it is: the session stays read-only.` })
     }
@@ -399,6 +475,7 @@ class Analyzer {
       })
     }
     if (literal(value)) return this.#set({ kind: 'VAR_SET_VALUE', name, args: [{ A_Const: literal(value) }] })
+    if (name === 'search_path') this.#movesPath = true
     if (PROTECTED.has(name) || name in PINNED || name in TIMEOUTS(this.limits)) {
       this.#refuse({ code: '42501', message: `Sosie checks ${name} before it is set: write its value in the query.` })
     }
@@ -444,7 +521,8 @@ class Analyzer {
   #visit(type: string, body: Node, scope: Scope | undefined): void {
     switch (type) {
       case 'SelectStmt':
-        return this.#select(body, scope)
+        this.#select(body, scope)
+        return
       case 'InsertStmt':
       case 'UpdateStmt':
       case 'DeleteStmt':
@@ -455,42 +533,67 @@ class Analyzer {
         return
       case 'FuncCall':
         this.#call(body)
+        // OVER (…), which the tree holds without naming its type.
+        this.#bound([body.over?.startOffset, body.over?.endOffset])
         return this.#walk(body, scope)
       case 'A_Expr': {
         // A user-defined operator runs user code, which may read rows.
         const op = body.name?.at(-1)?.String?.sval
-        if (op && this.catalog.operators.has(op)) this.#data = this.#rowsFromValues = true
-        this.#comparison(body, scope)
-        return this.#walk(body, scope)
+        if (op && this.catalog.operators.has(op)) this.#userCode()
+        // Its subqueries first: a comparison with one's count is told by what it gives.
+        this.#walk(body, scope)
+        return this.#comparison(body, scope)
       }
-      case 'TypeCast': {
+      case 'TypeCast':
         // A cast to a user-defined type may run user code.
-        const type = body.typeName?.names?.at(-1)?.String?.sval
-        if (type && this.catalog.types.has(type)) this.#data = true
+        if (this.#ownType(body)) this.#data = true
         return this.#walk(body, scope)
-      }
+      case 'WindowDef':
+        this.#bound([body.startOffset, body.endOffset])
+        return this.#walk(body, scope)
       default:
         return this.#walk(body, scope)
     }
   }
 
-  /** A select, in its own scope. `top` receives the select list of the statement's own result. */
-  #select(body: Node, outer: Scope | undefined, top?: (targets: Target[]) => void): void {
+  /** The database's own code runs: it may read rows, make them from a value, or set search_path, as one that picks a tenant does. */
+  #userCode(): void {
+    this.#data = this.#rowsFromValues = this.#movesPath = true
+  }
+
+  /** How many rows are kept (LIMIT, OFFSET, a window's frame): read from a row, a count of them is its value. */
+  #bound(rows: unknown): void {
+    if (reads(rows)) this.#rowsFromValues = true
+  }
+
+  /** A select, in its own scope, and the columns it gives; undefined when Sosie cannot tell them. */
+  #select(body: Node, outer: Scope | undefined): Column[] | undefined {
+    const columns = this.#read(body, outer)
+    this.#columns.set(body, columns)
+    return columns
+  }
+
+  #read(body: Node, outer: Scope | undefined): Column[] | undefined {
     const withScope = this.#with(body, outer)
+    this.#bound([body.limitCount, body.limitOffset])
     if (body.op && body.op !== 'SETOP_NONE') {
-      // UNION, INTERSECT, EXCEPT: Postgres reports no source for these columns, and the arms differ,
-      // so no select list speaks for them: `top` gets nothing, and every column is faked by type.
-      this.#select(body.larg, withScope)
-      this.#select(body.rarg, withScope)
+      // UNION, INTERSECT, EXCEPT: Postgres reports no source for these columns, so each is what both arms have in its
+      // place: a count or a constant where both have one, and anything else otherwise. The names are the first arm's.
+      const left = this.#select(body.larg, withScope)
+      const right = this.#select(body.rarg, withScope)
       this.#walk([body.sortClause, body.limitCount, body.limitOffset], withScope)
-      return
+      if (!left || !right || left.length !== right.length || [...left, ...right].some((c) => c.target === 'star')) return undefined
+      return left.map(({ name, target }, i): Column => {
+        const other = right[i]!.target
+        const both = PLAIN.has(target) && PLAIN.has(other) ? (target === other || other === 'constant' ? target : target === 'constant' ? other : 'other') : 'other'
+        return { ...(name !== undefined && { name }), target: both }
+      })
     }
     if (body.intoClause) this.#refuse({ code: '25006', message: 'SELECT INTO creates a table. Sosie is read-only.' })
     if (body.lockingClause) this.#refuse({ code: '25006', message: 'Sosie does not lock rows: it is read-only.' })
 
-    const scope: Scope = { relations: [], ctes: new Set(), parent: withScope }
+    const scope: Scope = { relations: [], ctes: new Map(), parent: withScope }
     for (const item of body.fromClause ?? []) this.#from(item, scope)
-    top?.((body.targetList ?? []).map((t: Node) => this.#target(t.ResTarget?.val, scope)))
     this.#walk(
       [
         body.targetList,
@@ -506,6 +609,30 @@ class Analyzer {
       ],
       scope,
     )
+    // VALUES has no select list.
+    return body.targetList?.flatMap((t: Node) => this.#given(t.ResTarget, scope))
+  }
+
+  /** The columns an item of a select list gives: one, or a *'s, each of its relations' in turn where Sosie knows them all. */
+  #given(item: Node, scope: Scope): Column[] {
+    const target = this.#target(item?.val, scope)
+    if (target !== 'star') {
+      const name = item?.name ?? nameOf(item?.val)
+      return [{ ...(name !== undefined && { name }), target }]
+    }
+    const star: Column[] = [{ target: 'star' }]
+    const fields = item.val.ColumnRef?.fields as Node[] | undefined
+    if (!fields) return star
+    let relations = scope.relations
+    if (fields.length > 1) {
+      if (fields.length > 2) return star
+      const found = relations.filter((r) => (r.alias ?? r.name) === fields[0]!.String?.sval)
+      if (found.length !== 1) return star
+      relations = found
+      // The columns a join merges come first in its *, once.
+    } else if (scope.merged) return star
+    const columns = relations.map((r) => r.columns ?? (r.fields && [...r.fields.keys()].map((name): Column => ({ name, target: 'other' }))))
+    return columns.every((c) => c !== undefined) ? columns.flat() : star
   }
 
   /**
@@ -516,13 +643,14 @@ class Analyzer {
   #with(body: Node, outer: Scope | undefined): Scope {
     const recursive = !!body.withClause?.recursive
     if (recursive) this.#rowsFromValues = true
-    const ctes = new Set<string>()
+    const ctes: Scope['ctes'] = new Map()
     const scope: Scope = { relations: [], ctes, ...(outer && { parent: outer }) }
     const list = (body.withClause?.ctes ?? []) as Node[]
-    if (recursive) for (const cte of list) ctes.add(cte.CommonTableExpr.ctename)
+    if (recursive) for (const cte of list) ctes.set(cte.CommonTableExpr.ctename, undefined)
     for (const cte of list) {
-      this.#walk(cte.CommonTableExpr.ctequery, scope)
-      ctes.add(cte.CommonTableExpr.ctename)
+      const { ctename, ctequery, aliascolnames } = cte.CommonTableExpr
+      this.#walk(ctequery, scope)
+      ctes.set(ctename, renamed(this.#columns.get(ctequery.SelectStmt), aliascolnames))
     }
     return scope
   }
@@ -530,20 +658,33 @@ class Analyzer {
   #from(item: Node, scope: Scope): void {
     if (item.RangeVar) scope.relations.push(this.#relation(item.RangeVar, scope))
     else if (item.JoinExpr) {
-      this.#from(item.JoinExpr.larg, scope)
-      this.#from(item.JoinExpr.rarg, scope)
-      this.#walk(item.JoinExpr.quals, scope)
+      const join = item.JoinExpr
+      // A join with an alias of its own hides the names inside it, and may rename its columns: outside, only the alias
+      // is there, and Sosie places none of its columns. Inside, its own condition still reads them.
+      const inside: Scope = join.alias ? { ...scope, relations: [...scope.relations] } : scope
+      this.#from(join.larg, inside)
+      this.#from(join.rarg, inside)
+      this.#walk(join.quals, inside)
+      if (join.usingClause?.length || join.isNatural) inside.merged = true
+      if (join.alias) scope.relations.push({ name: join.alias.aliasname, catalog: false })
+      if (join.join_using_alias) scope.relations.push({ name: join.join_using_alias.aliasname, catalog: false })
     } else if (item.RangeSubselect) {
-      this.#walk(item.RangeSubselect.subquery, scope)
-      scope.relations.push({ name: item.RangeSubselect.alias?.aliasname ?? '', catalog: false })
-    } else if (item.RangeFunction) {
+      const { subquery, alias, lateral } = item.RangeSubselect
+      // Without LATERAL, a subquery does not see what is beside it in the FROM: a name there is the enclosing query's.
+      this.#walk(subquery, lateral ? scope : scope.parent)
+      const columns = renamed(this.#columns.get(subquery.SelectStmt), alias?.colnames)
+      scope.relations.push({ name: alias?.aliasname ?? '', catalog: false, ...(columns && { columns }) })
+    } else if (item.RangeTableSample) {
+      // How many rows of a table it takes may come from a value.
       this.#rowsFromValues = true
-      this.#walk(item.RangeFunction.functions, scope)
-      scope.relations.push({ name: item.RangeFunction.alias?.aliasname ?? '', catalog: false })
+      this.#from(item.RangeTableSample.relation, scope)
+      this.#walk([item.RangeTableSample.args, item.RangeTableSample.repeatable], scope)
     } else {
-      // XMLTABLE, JSON_TABLE and anything else that makes rows.
+      // A function, XMLTABLE, JSON_TABLE and anything else that makes rows.
       this.#rowsFromValues = true
-      this.#walk(item, scope)
+      this.#walk(item.RangeFunction?.functions ?? item, scope)
+      const [made] = Object.values(item) as Node[]
+      scope.relations.push({ name: made?.alias?.aliasname ?? '', catalog: false })
     }
   }
 
@@ -556,13 +697,22 @@ class Analyzer {
     if (schema === 'pg_toast' || name.startsWith('pg_toast')) {
       this.#refuse({ code: '42501', message: `${name} holds your tables' values in raw form, so Sosie does not read it.` })
     }
-    if (!schema) for (let s = scope; s; s = s.parent) if (s.ctes.has(name)) return { name, catalog: false, ...(alias && { alias }) }
+    if (!schema) {
+      for (let s = scope; s; s = s.parent) {
+        if (!s.ctes.has(name)) continue
+        const columns = renamed(s.ctes.get(name), rv.alias?.colnames)
+        return { name, catalog: false, ...(alias && { alias }), ...(columns && { columns }) }
+      }
+    }
     // Unqualified, Postgres reads pg_catalog first, a table of the same name or not.
     if ((!schema || schema === 'pg_catalog') && ROLE_VIEWS[name]) {
       this.#roleViews.set(alias ?? name, name)
       if (rv.alias?.colnames) this.#refuse(roleSettings(name))
     }
-    const known = this.catalog.relations.get(`${schema ?? 'public'}.${name}`) ?? (schema ? undefined : this.#unique(name))
+    const { path } = this.limits
+    const at = schema ?? path?.find((s) => this.catalog.relations.has(`${s}.${name}`))
+    const unique = schema ? undefined : this.#unique(name)
+    const known = this.catalog.relations.get(`${at ?? 'public'}.${name}`) ?? unique
     // Unqualified, a name is a catalog only if Postgres has a catalog of that name and no user table shares it.
     const catalog =
       !known &&
@@ -570,9 +720,11 @@ class Analyzer {
         schema === 'information_schema' ||
         (!schema && this.catalog.system.has(name) && ![...this.catalog.relations.keys()].some((k) => k.endsWith(`.${name}`))))
     if (!catalog) this.#data = true
+    if (known?.hidden) this.#hidden[known.hidden].add(known.name)
     // An alias that renames columns (users AS u(a, b)) makes names mean other columns: Sosie does not place them.
     const fields = known && !rv.alias?.colnames ? known.byName : undefined
-    return { name, catalog, ...(alias && { alias }), ...(schema && { schema }), ...(fields && { fields }) }
+    const which = at !== undefined ? 'sure' : unique && 'likely'
+    return { name, catalog, ...(alias && { alias }), ...(schema && { schema }), ...(fields && { fields }), ...(fields && which && { known: which }) }
   }
 
   /**
@@ -630,59 +782,149 @@ class Analyzer {
       this.#setting(typeof setting === 'string' ? setting.toLowerCase() : undefined)
     }
     if (ROWS_FROM_VALUES.test(name) || this.catalog.setReturning.has(name)) this.#rowsFromValues = true
-    if (this.catalog.functions.has(name) && schema !== 'pg_catalog') this.#data = this.#rowsFromValues = true
+    if (this.catalog.functions.has(name) && schema !== 'pg_catalog') this.#userCode()
   }
 
-  /** Equality comparisons: the constant or parameter on one side, the column it is compared with on the other. */
+  /**
+   * Comparisons: the constant or parameter on one side, with what it is compared with on the other. Equality, IN and
+   * = ANY; LIKE and ILIKE, whose pattern may be a whole fake; and @>, a document or a list that the column holds.
+   */
   #comparison(body: Node, scope: Scope | undefined): void {
     const op = body.name?.at(-1)?.String?.sval
-    if (!['=', '<>', '!='].includes(op)) return
+    const equal = ['=', '<>', '!='].includes(op)
     switch (body.kind) {
       case 'AEXPR_OP':
+        if (op === '@>') return this.#contains(body, scope)
+      // falls through
       case 'AEXPR_DISTINCT':
       case 'AEXPR_NOT_DISTINCT': {
-        const left = column(body.lexpr)
-        const right = column(body.rexpr)
-        if (left && literal(body.rexpr)) this.#record(body.rexpr, this.#resolve(left, scope), false)
-        else if (right && literal(body.lexpr)) this.#record(body.lexpr, this.#resolve(right, scope), false)
-        else if (literal(body.rexpr) && !literal(body.lexpr)) this.#record(body.rexpr, undefined, false)
-        else if (literal(body.lexpr) && !literal(body.rexpr)) this.#record(body.lexpr, undefined, false)
+        if (!equal) return
+        const left = this.#side(body.lexpr, scope)
+        const right = this.#side(body.rexpr, scope)
+        if (left.column && right.literal) this.#record(right, left, false)
+        else if (right.column && left.literal) this.#record(left, right, false)
+        else if (right.literal && !left.literal) this.#record(right, left, false)
+        else if (left.literal && !right.literal) this.#record(left, right, false)
         return
       }
       case 'AEXPR_IN': {
-        const left = column(body.lexpr)
-        const near = left ? this.#resolve(left, scope) : undefined
-        for (const item of body.rexpr?.List?.items ?? []) if (literal(item)) this.#record(item, near, false)
+        if (!equal) return
+        const left = this.#side(body.lexpr, scope)
+        for (const item of body.rexpr?.List?.items ?? []) this.#record(this.#side(item, scope), left, false)
         return
       }
       case 'AEXPR_OP_ANY':
       case 'AEXPR_OP_ALL': {
-        const left = column(body.lexpr)
-        const near = left ? this.#resolve(left, scope) : undefined
+        if (!equal) return
+        const left = this.#side(body.lexpr, scope)
         const array = uncast(body.rexpr)
-        if (array?.A_ArrayExpr) for (const item of array.A_ArrayExpr.elements ?? []) this.#record(item, near, false)
-        else if (literal(body.rexpr)) this.#record(body.rexpr, near, true)
+        if (array?.A_ArrayExpr) {
+          for (const item of array.A_ArrayExpr.elements ?? []) this.#record(this.#side(item, scope), left, false)
+          return
+        }
+        const right = this.#side(body.rexpr, scope)
+        // 'x' = ANY(tags): an item of the column's list, faked as the list's are.
+        if (left.literal && right.column) this.#record(left, { ...right, near: itemOf(right.near) }, false)
+        else this.#record(right, left, true)
         return
+      }
+      case 'AEXPR_LIKE':
+      case 'AEXPR_ILIKE': {
+        const left = this.#side(body.lexpr, scope)
+        if (!left.near || left.near === 'catalog') return
+        const like = body.kind === 'AEXPR_ILIKE' ? 'nocase' : 'case'
+        this.#record(this.#side(body.rexpr, scope), { ...left, how: { ...left.how, like } }, false)
       }
     }
   }
 
-  #target(value: Node | undefined, scope: Scope): Target {
-    if (value?.ColumnRef?.fields?.at(-1)?.A_Star || value?.A_Indirection?.indirection?.at(-1)?.A_Star) return 'star'
-    // Only Postgres's own count(…): a function of the same name elsewhere could return anything.
-    const name = value?.FuncCall?.funcname?.map((n: Node) => n.String?.sval)
-    if (name?.at(-1) === 'count' && (name.length === 1 || name[0] === 'pg_catalog') && !this.catalog.functions.has('count')) {
-      return 'count'
+  /** data @> '{"city": "…"}' and tags @> '{…}': what the column holds, among the rest it does. */
+  #contains(body: Node, scope: Scope | undefined): void {
+    const left = this.#side(body.lexpr, scope)
+    if (!left.near || left.near === 'catalog') return
+    if (left.near.type.kind === 'json') return this.#record(this.#side(body.rexpr, scope), { ...left, how: { json: true } }, false)
+    if (left.near.type.kind !== 'array') return
+    const array = uncast(body.rexpr)
+    if (array?.A_ArrayExpr) for (const item of array.A_ArrayExpr.elements ?? []) this.#record(this.#side(item, scope), { near: itemOf(left.near) }, false)
+    else this.#record(this.#side(body.rexpr, scope), left, true)
+  }
+
+  /**
+   * One side of a comparison: the constant or parameter it is, or what it reads. A column, a path into a json column
+   * (data->>'city'), or either in lower() or upper(), is its field; a count is nothing that has a fake.
+   */
+  #side(node: Node | undefined, scope: Scope | undefined): Side {
+    const fold = this.#fold(node)
+    const inner = fold ? fold.arg : node
+    if (literal(inner)) return { literal: uncast(inner)!, ...(fold && { folded: fold.to }) }
+    const reference = column(inner)
+    const how = fold && { how: { fold: fold.to } }
+    if (reference) {
+      // Named through a subquery or a CTE that hands on a count: compared with a number, not with a fake.
+      const handed = this.#placed(reference, scope)
+      if (handed === 'count') return { counts: true }
+      if (handed === 'kind' || handed === 'constant') return { near: 'catalog' }
+      return { column: true, near: typeof handed === 'object' ? handed : this.#resolve(reference, scope), ...how }
     }
+    const path = this.#jsonPath(uncast(inner), scope, (fields) => this.#resolve(fields, scope))
+    if (path) return { near: path, ...how }
+    const target = this.#target(inner, scope)
+    if (target === 'count') return { counts: true }
+    return target === 'kind' || target === 'constant' ? { near: 'catalog' } : { ...how }
+  }
+
+  /** Postgres's own lower(…) or upper(…), and what it folds. */
+  #fold(node: Node | undefined): { to: 'lower' | 'upper'; arg: Node } | undefined {
+    const call = uncast(node)?.FuncCall
+    const name = this.#builtin(call)
+    return (name === 'lower' || name === 'upper') && call!.args?.length === 1 ? { to: name, arg: call!.args[0] } : undefined
+  }
+
+  /** The name of a function of Postgres's own that a call names; undefined when the database has one of that name. */
+  #builtin(call: Node | undefined): string | undefined {
+    const names = call?.funcname?.map((n: Node) => n.String?.sval) as string[] | undefined
+    const name = names?.at(-1)
+    return name && (names!.length === 1 || names![0] === 'pg_catalog') && !this.catalog.functions.has(name) ? name : undefined
+  }
+
+  /** A cast to a type of the database's own. */
+  #ownType(cast: Node): boolean {
+    return this.catalog.types.has(cast.typeName?.names?.at(-1)?.String?.sval)
+  }
+
+  /** What an item of a select list is: see Target. Its subqueries have been read. */
+  #target(value: Node | undefined, scope: Scope | undefined): Target {
+    if (value?.ColumnRef?.fields?.at(-1)?.A_Star || value?.A_Indirection?.indirection?.at(-1)?.A_Star) return 'star'
+    // Only Postgres's own: a function of the same name elsewhere could return anything.
+    const call = this.#builtin(value?.FuncCall)
+    if (call === 'count') return 'count'
+    // array, object, string: the json column's document, whose structure is real, says it too.
+    if (call === 'jsonb_typeof' || call === 'json_typeof') return 'kind'
     // A constant the client wrote holds nothing from a row.
     if (uncast(value)?.A_Const) return 'constant'
+    if (value?.ColumnRef) return this.#placed(value.ColumnRef.fields ?? [], scope) ?? 'other'
+    // (SELECT count(*) FROM orders …), as a column.
+    if (value?.SubLink?.subLinkType === 'EXPR_SUBLINK') {
+      const columns = this.#columns.get(value.SubLink.subselect?.SelectStmt)
+      return columns?.length === 1 && columns[0]!.target !== 'star' ? columns[0]!.target : 'other'
+    }
+    // coalesce(n, 0), of a count a join may leave out.
+    if (value?.CoalesceExpr) {
+      const args = ((value.CoalesceExpr.args ?? []) as Node[]).map((arg) => this.#target(arg, scope))
+      if (args.every((arg) => arg === 'count' || arg === 'constant')) return args.includes('count') ? 'count' : 'constant'
+      return 'other'
+    }
+    if (value?.TypeCast && !this.#ownType(value.TypeCast)) {
+      const inner = this.#target(value.TypeCast.arg, scope)
+      if (PLAIN.has(inner)) return inner
+    }
+    // A path into a json column (profile->'address', profile #> '{work,0}', profile->>'nickname'): the column's
+    // document from there, faked as the whole is, its word keys kept and its leaves the same fakes.
+    const path = this.#jsonPath(value, scope, (fields) => this.#field(fields, scope))
+    if (path) return path
     // "public"."users"."role"::text, as Prisma selects enums: Postgres reports a computed column, but its values
     // are the field's. Only a column named in full, of a table named in full with no alias: anything shorter
     // could mean another column (search_path, an alias's column list), and the field's rules would apply to it.
-    // A path into a json column (profile->'address', profile #> '{work,0}', profile->>'nickname'): the column's
-    // document from there, faked as the whole is, its word keys kept and its leaves the same fakes.
-    const path = this.#jsonPath(value, scope)
-    if (path) return path
     const names = value?.TypeCast ? column(value)?.map((f: Node) => f.String?.sval as string | undefined) : undefined
     if (names?.length === 3 && names.every(Boolean)) {
       const [schema, table, name] = names as [string, string, string]
@@ -696,20 +938,66 @@ class Analyzer {
   }
 
   /**
+   * The one column a reference can mean, as Postgres reads names: in the nearest query that has it, and there in one
+   * relation alone. Undefined when it may be another: a name a join merges, one of several, or a relation whose
+   * columns Sosie does not know. What a result shows rests on this, so a doubt is no answer.
+   */
+  #place(fields: Node[], scope: Scope | undefined): { relation: Relation; name: string } | undefined {
+    const names = fields.map((f) => f.String?.sval as string | undefined)
+    if (names.length > 2 || names.some((n) => n === undefined)) return undefined
+    const name = names.at(-1)!
+    /** Whether a relation has a column of this name: undefined when Sosie cannot tell. */
+    const has = (r: Relation) => {
+      if (r.fields) return r.fields.has(name)
+      if (r.columns?.some((c) => c.name === name)) return true
+      return r.columns?.every((c) => c.name !== undefined && c.target !== 'star') ? false : undefined
+    }
+    for (let s = scope; s; s = s.parent) {
+      const { relations, merged } = s
+      if (names.length === 2) {
+        const named = relations.filter((r) => (r.alias ?? r.name) === names[0])
+        if (named.length) return named.length === 1 && has(named[0]!) ? { relation: named[0]!, name } : undefined
+        if (relations.some((r) => !r.name)) return undefined
+        continue
+      }
+      const holding = relations.filter((r) => has(r))
+      const unknown = relations.some((r) => has(r) === undefined)
+      // Beside a relation Sosie does not know, the name is still this one's, or Postgres calls it ambiguous: unless a join merges them.
+      if (holding.length === 1 && !(merged && unknown)) return { relation: holding[0]!, name }
+      if (holding.length || unknown) return undefined
+    }
+    return undefined
+  }
+
+  /** What a subquery or a CTE hands on in the column a reference names; undefined for a table's own column. */
+  #placed(fields: Node[], scope: Scope | undefined): Target | undefined {
+    const place = this.#place(fields, scope)
+    const held = place?.relation.columns?.filter((c) => c.name === place.name)
+    return held?.length === 1 ? held[0]!.target : undefined
+  }
+
+  /** The field a reference names for certain: a table's own column, or one a subquery hands on. */
+  #field(fields: Node[], scope: Scope | undefined): Near {
+    const place = this.#place(fields, scope)
+    const field = place?.relation.known && place.relation.fields?.get(place.name)
+    return field && (place.relation.known === 'sure' || !this.limits.passes?.(field)) ? field : undefined
+  }
+
+  /**
    * A json column read along a path of constants: its field, with the path where the value is in the column's
    * document. `->>` and `#>>` give the path's text. Anything else (a parameter, a computed key) is not a path.
    */
-  #jsonPath(value: Node | undefined, scope: Scope): Field | undefined {
+  #jsonPath(value: Node | undefined, scope: Scope | undefined, resolve: (fields: Node[]) => Near): Field | undefined {
     const expr = value?.A_Expr
     if (expr?.kind !== 'AEXPR_OP') return undefined
     const op = (expr.name ?? []).map((n: Node) => n.String?.sval).join('')
     if (!['->', '->>', '#>', '#>>'].includes(op)) return undefined
     let base: Field | undefined
     if (expr.lexpr?.ColumnRef) {
-      const near = this.#resolve(expr.lexpr.ColumnRef.fields ?? [], scope)
+      const near = resolve(expr.lexpr.ColumnRef.fields ?? [])
       if (near && near !== 'catalog' && near.type.kind === 'json' && !near.type.at) base = near
     } else {
-      const inner = this.#jsonPath(expr.lexpr, scope)
+      const inner = this.#jsonPath(expr.lexpr, scope, resolve)
       if (inner?.type.kind === 'json' && !inner.type.text) base = inner
     }
     if (!base || base.type.kind !== 'json') return undefined
@@ -718,11 +1006,29 @@ class Analyzer {
     return { ...base, type: { kind: 'json', at: `${base.type.at ?? ''}${step}`, ...(op.endsWith('>>') && { text: true }) } }
   }
 
-  #record(node: Node, near: Near, array: boolean): void {
-    if (near === 'catalog') return
-    const value = uncast(node)!
-    if (value.ParamRef) this.#params.set(value.ParamRef.number, { near, array })
-    else if (value.A_Const && !value.A_Const.isnull) this.#consts.push({ node: value.A_Const, near, array })
+  /** Keep a constant or parameter, with what it is compared with. */
+  #record(value: Side, other: Side, array: boolean): void {
+    if (!value.literal || other.near === 'catalog') return
+    const { near } = other
+    let how = other.how
+    // lower('…') in the query folds the real value itself, which only a side folded the same way is compared with.
+    if (value.folded) {
+      if (how?.fold !== value.folded) return
+      how = { ...how, folded: true }
+    }
+    // A document compared whole (profile = '{…}', profile->'city' = '"…"'), and a list: each fake in it is looked up.
+    if (near?.type.kind === 'json' && !near.type.text && !how) how = { json: true }
+    const ref: ParamRef = { near, array: array || near?.type.kind === 'array', ...(how && { how }) }
+    const keep = () => {
+      const { ParamRef, A_Const } = value.literal!
+      if (ParamRef) {
+        // One parameter in several places is turned back once: as written, where one of them compares it so.
+        const kept = this.#params.get(ParamRef.number)
+        if (!ref.how || !kept || kept.how) this.#params.set(ParamRef.number, ref)
+      } else if (A_Const && !A_Const.isnull) this.#consts.push({ node: A_Const, ...ref })
+    }
+    if (other.counts) this.#counted.push(keep)
+    else keep()
   }
 
   /** The field a column reference names, looking out through enclosing queries. */
@@ -748,6 +1054,43 @@ class Analyzer {
     }
     return undefined
   }
+}
+
+/** Whether an expression may read a row: it has a subquery or a call in it. */
+function reads(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(reads)
+  if (!node || typeof node !== 'object') return false
+  return Object.entries(node).some(([key, value]) => key === 'SubLink' || key === 'FuncCall' || reads(value))
+}
+
+/** The field of one item of a list. */
+function itemOf(near: Near): Near {
+  return near && near !== 'catalog' && near.type.kind === 'array' ? { ...near, type: near.type.of } : near
+}
+
+/** The columns of a subquery or a CTE under the names an alias gives them, t(a, b): undefined when a * hides which is which. */
+function renamed(columns: Column[] | undefined, names: Node[] | undefined): Column[] | undefined {
+  if (!names?.length || !columns) return columns
+  if (names.length > columns.length || columns.some((c) => c.target === 'star')) return undefined
+  return columns.map((c, i) => (i < names.length ? { ...c, name: names[i]!.String?.sval } : c))
+}
+
+/** The name Postgres gives a column the query does not name: a column's or a function's own, through a cast. */
+function nameOf(value: Node | undefined): string | undefined {
+  const inner = uncast(value)
+  return inner?.ColumnRef?.fields?.at(-1)?.String?.sval ?? inner?.FuncCall?.funcname?.at(-1)?.String?.sval
+}
+
+/** Every text constant of a statement but those compared with something. */
+function ownText(node: unknown, compared: Set<Node>, out = new Set<string>()): Set<string> {
+  if (Array.isArray(node)) for (const item of node) ownText(item, compared, out)
+  else if (node && typeof node === 'object') {
+    for (const [key, value] of Object.entries(node)) {
+      if (key !== 'A_Const') ownText(value, compared, out)
+      else if (typeof (value as Node).sval?.sval === 'string' && !compared.has(value as Node)) out.add((value as Node).sval.sval)
+    }
+  }
+  return out
 }
 
 function uncast(node: Node | undefined): Node | undefined {

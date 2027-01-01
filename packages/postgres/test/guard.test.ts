@@ -1,6 +1,7 @@
 import { loadModule } from 'pgsql-parser'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { analyze, parseStatements } from '../src/guard.js'
+import { buildCatalog } from '../src/schema.js'
 import { catalog } from './catalog.js'
 
 beforeAll(() => loadModule())
@@ -177,9 +178,13 @@ describe('the guard', () => {
   })
 
   it('reads the select list, to tell count(…) from values', () => {
-    expect(check('SELECT count(*), u.*, id + 1 FROM users u').targets).toEqual(['count', 'star', 'other'])
-    // A set operation's columns have no source Postgres reports, and its arms differ: no select list speaks for them.
-    expect(check('SELECT count(*) FROM users UNION SELECT 1').targets).toBeUndefined()
+    // A * of tables Sosie knows is their columns, each; of one it does not, it stands for any number.
+    expect(check('SELECT count(*), u.*, id + 1 FROM users u').targets).toEqual(['count', ...Array(6).fill('other'), 'other'])
+    expect(check('SELECT count(*), u.*, id + 1 FROM unknown u').targets).toEqual(['count', 'star', 'other'])
+    // A set operation's columns have no source Postgres reports: each is what every arm has in its place.
+    expect(check('SELECT count(*) FROM users UNION SELECT 1').targets).toEqual(['count'])
+    expect(check("SELECT 'users', count(*) FROM users UNION ALL SELECT email, id FROM users").targets).toEqual(['other', 'other'])
+    expect(check('SELECT count(*) FROM users UNION SELECT * FROM orders').targets).toEqual(undefined)
     // Only Postgres's own count passes.
     expect(check('SELECT public.count(email) FROM users').targets).toEqual(['other'])
     // A count of rows made from a value is that value.
@@ -192,6 +197,85 @@ describe('the guard', () => {
     expect(check('SELECT count(*), (u).* FROM users u').targets).toEqual(['count', 'star'])
     // Any set-returning function the catalog knows, not only those Sosie names.
     expect(check("SELECT count(*) FROM (SELECT ts_parse('default', email) FROM users) s").targets).toEqual(['other'])
+  })
+
+  it.each<[string, string[]]>([
+    ['SELECT count(*)::int, count(*)::text, (count(*))::numeric FROM users', ['count', 'count', 'count']],
+    ['SELECT (SELECT count(*) FROM users), (SELECT max(id) FROM users)', ['count', 'other']],
+    ['SELECT t.n, t.email FROM (SELECT count(*) AS n, email FROM users GROUP BY email) t', ['count', 'other']],
+    ['WITH t AS (SELECT status, count(*) AS n FROM users GROUP BY status) SELECT status, n FROM t', ['other', 'count']],
+    ['WITH t(a, n) AS (SELECT status, count(*) FROM users GROUP BY status) SELECT t.*, n::int FROM t', ['other', 'count', 'count']],
+    ['SELECT b FROM (SELECT count(*), id FROM users GROUP BY id) AS t(b, a)', ['count']],
+    ['SELECT u.id, coalesce(o.n, 0) FROM users u LEFT JOIN (SELECT user_id, count(*) AS n FROM orders GROUP BY user_id) o ON o.user_id = u.id', ['other', 'count']],
+    ['SELECT n FROM users u, LATERAL (SELECT count(*) AS n FROM orders o WHERE o.user_id = u.id) c', ['count']],
+    ["SELECT 'users' AS t, count(*) AS n FROM users UNION ALL SELECT 'orders', count(*) FROM orders", ['constant', 'count']],
+    ["SELECT jsonb_typeof(profile), jsonb_typeof(profile->'work') FROM users", ['kind', 'kind']],
+    // Not the count: a value beside it, or made of it.
+    ['SELECT coalesce(n, id) FROM users, (SELECT count(*) AS n FROM orders) o', ['other']],
+    ['SELECT n + id FROM users, (SELECT count(*) AS n FROM orders) o', ['other']],
+    ['SELECT count(*)::mood FROM users', ['other']],
+  ])('follows a count through what only hands it on: %s', (sql, targets) => {
+    expect(check(sql).targets).toEqual(targets)
+  })
+
+  it.each<[string, string]>([
+    ['a name two sides have', 'SELECT id FROM (SELECT count(*) AS id FROM orders) o JOIN users u ON true'],
+    ['a name a join merges', 'SELECT id FROM (SELECT count(*) AS id FROM orders) o RIGHT JOIN users u USING (id)'],
+    ['a name a natural join may merge', 'SELECT n FROM (SELECT count(*) AS n FROM orders) o NATURAL RIGHT JOIN unknown'],
+    ['a name inside a join that has an alias', 'SELECT n FROM (users u CROSS JOIN (SELECT count(*) AS n FROM orders) o) AS j(a, b, c, d, e, n)'],
+    ['a name a subquery beside it has', 'SELECT (SELECT n FROM unknown LIMIT 1) FROM (SELECT count(*) AS n FROM orders) o'],
+    ['a * of columns Sosie does not know', 'SELECT n FROM (SELECT * FROM unknown) t'],
+    ['rows made by a value', 'SELECT n FROM (SELECT count(*) AS n FROM users, unnest(tags)) t'],
+    ['as many rows as a value says', 'SELECT count(*) FROM (SELECT 1 FROM orders LIMIT (SELECT id FROM users LIMIT 1)) t'],
+    ['a window as wide as a value says', 'SELECT count(*) OVER (ROWS BETWEEN (SELECT id FROM users LIMIT 1) PRECEDING AND CURRENT ROW) FROM orders'],
+    ['a named window as wide as a value says', 'SELECT count(*) OVER w FROM orders WINDOW w AS (ROWS (SELECT id FROM users LIMIT 1) PRECEDING)'],
+    ['a sample as large as a value says', 'SELECT count(*) FROM orders TABLESAMPLE system ((SELECT id FROM users LIMIT 1))'],
+  ])('takes no count from %s', (_, sql) => {
+    expect(check(sql).targets).toEqual(['other'])
+  })
+
+  it('takes a path into a json column for that column’s only where the name can mean no other', () => {
+    const path = (sql: string, limits = {}) => {
+      const [target] = analyze(parseStatements(sql)[0]!.stmt, catalog, { statementTimeout: 30_000, ...limits }).targets!
+      return typeof target === 'object' ? target.id : target
+    }
+    expect(path("SELECT v FROM (SELECT profile->'city' AS v FROM users) t")).toBe('users.profile')
+    expect(path("SELECT profile->'city' FROM users u JOIN orders o USING (id)")).toBe('users.profile')
+    expect(path("SELECT profile->'city' FROM (users u CROSS JOIN orders o) AS j")).toBe('other')
+    expect(path("SELECT profile->'city' FROM (users u CROSS JOIN orders o) AS j(a, b, c, d, e, f, profile)")).toBe('other')
+    expect(path("SELECT profile->'city' FROM users u NATURAL RIGHT JOIN unknown")).toBe('other')
+    expect(path("SELECT profile->'city' FROM users u, (SELECT id::text AS profile FROM orders) o")).toBe('other')
+  })
+
+  it('reads a table’s name alone by search_path, and no longer once the client may have changed it', () => {
+    const twice = buildCatalog({
+      relations: [
+        { oid: 1, nspname: 'public', relname: 'users', relkind: 'r', parent: null },
+        { oid: 2, nspname: 'crm', relname: 'users', relkind: 'r', parent: null },
+      ],
+      columns: [1, 2].map((attrelid) => ({
+        attrelid, attnum: 1, attname: 'data', atttypmod: -1, typname: 'jsonb', typtype: 'b', typcategory: 'U', element: null, element_type: null, basetype: null, enumtypid: null,
+      })),
+      constraints: [], enums: new Map(), views: [], functions: [], operators: [], types: [], setReturning: [], system: [], writable: 0, admin: false,
+    })
+    const read = (sql: string, path?: string[], at = twice) => {
+      const a = analyze(parseStatements(sql)[0]!.stmt, at, { statementTimeout: 30_000, passes: (f) => f.id === 'users.profile', ...(path && { path }) })
+      return { target: a.targets?.map((t) => (typeof t === 'object' ? t.id : t))[0], moves: a.movesPath }
+    }
+    expect(read("SELECT data->'a' FROM users", ['public']).target).toBe('users.data')
+    expect(read("SELECT data->'a' FROM users", ['crm', 'public']).target).toBe('crm.users.data')
+    expect(read("SELECT data->'a' FROM users").target).toBe('other')
+    expect(read("SELECT data->'a' FROM crm.users").target).toBe('crm.users.data')
+    // The one table of its name when Sosie started may have another beside it since: enough for a fake, not to pass.
+    expect(read("SELECT profile->'a' FROM users", ['public'], catalog).target).toBe('users.profile')
+    expect(read("SELECT profile->'a' FROM users", undefined, catalog).target).toBe('other')
+    expect(read("SELECT profile->'a' FROM public.users", undefined, catalog).target).toBe('users.profile')
+    for (const sql of ['SET search_path = crm', 'SET LOCAL search_path TO DEFAULT', 'RESET search_path', "SELECT set_config('search_path', $1, false)", "SELECT set_config('search_path', 'crm', false)"]) {
+      expect(read(sql, ['public']).moves, sql).toBe(true)
+    }
+    // The database's own code may set it, as a function that picks a tenant does.
+    expect(read('SELECT user_email(1)', ['public'], catalog).moves).toBe(true)
+    expect(read('SET jit = off', ['public']).moves).toBeUndefined()
   })
 
   it('names the field of a column that is only cast, when it is named in full, as ORMs do with enums', () => {
@@ -234,7 +318,7 @@ describe('what is compared with what', () => {
       ['x@example.com', 'users.email'],
     ])
     expect(near("SELECT * FROM pg_class WHERE relname = 'users'")).toEqual([])
-    expect(near("SELECT * FROM users WHERE lower(email) = 'x@example.com'")).toEqual([['x@example.com', undefined]])
+    expect(near("SELECT * FROM users WHERE trim(email) = 'x@example.com'")).toEqual([['x@example.com', undefined]])
     expect(near('SELECT * FROM users LIMIT 10 OFFSET 5')).toEqual([])
     expect(near("SELECT * FROM users, orders WHERE id = 1")).toEqual([[1, undefined]])
   })
@@ -247,5 +331,46 @@ describe('what is compared with what', () => {
       [3, 'users.status', false],
     ])
     expect(near("SELECT * FROM users WHERE tags = ANY('{a,b}')")).toEqual([['{a,b}', 'users.tags']])
+  })
+
+  it('says how: in one case, by a pattern, as a document, or as an item of a list', () => {
+    const how = (sql: string) => check(sql).consts.map((c) => [c.near === 'catalog' ? 'catalog' : c.near?.id, c.how, c.array])
+    expect(how("SELECT 1 FROM users WHERE lower(email) = 'x'")).toEqual([['users.email', { fold: 'lower' }, false]])
+    expect(how("SELECT 1 FROM users WHERE upper('x') = upper(email)")).toEqual([['users.email', { fold: 'upper', folded: true }, false]])
+    expect(how("SELECT 1 FROM users WHERE email ILIKE 'x' OR lower(email) LIKE '%x%'")).toEqual([
+      ['users.email', { like: 'nocase' }, false],
+      ['users.email', { fold: 'lower', like: 'case' }, false],
+    ])
+    expect(how(`SELECT 1 FROM users WHERE profile @> '{"a": 1}' OR profile->'a' = '"x"'`)).toEqual([
+      ['users.profile', { json: true }, false],
+      ['users.profile', { json: true }, false],
+    ])
+    expect(how("SELECT 1 FROM users WHERE 'x' = ANY(tags) OR tags @> ARRAY['y'] OR tags @> '{z}'")).toEqual([
+      ['users.tags', undefined, false],
+      ['users.tags', undefined, false],
+      ['users.tags', undefined, true],
+    ])
+    // Folded on one side only, it is compared with no column as it is; a pattern of no column is none of a fake.
+    expect(how("SELECT 1 FROM users WHERE email = lower('x') OR trim(email) LIKE 'x'")).toEqual([])
+  })
+
+  it('takes a number compared with a count for a number, unless that count is faked', () => {
+    expect(near('SELECT email FROM users GROUP BY email HAVING count(*) = 2')).toEqual([])
+    expect(near('SELECT * FROM (SELECT count(*) AS n FROM users) t WHERE t.n IN (1, 2)')).toEqual([])
+    expect(near('SELECT * FROM users u WHERE (SELECT count(*) FROM orders o WHERE o.user_id = u.id) = 3')).toEqual([])
+    expect(near('SELECT count(*) FROM users, unnest(tags) HAVING count(*) = 2')).toEqual([[2, undefined]])
+  })
+
+  it('looks one parameter up as it is written, where a pattern has it too', () => {
+    const of = (sql: string) => check(sql).params.get(1)
+    expect(of('SELECT 1 FROM users WHERE email = $1 OR email ILIKE $1')?.how).toBeUndefined()
+    expect(of('SELECT 1 FROM users WHERE email ILIKE $1 OR email = $1')?.how).toBeUndefined()
+    expect(of('SELECT 1 FROM users WHERE email ILIKE $1')?.how).toEqual({ like: 'nocase' })
+  })
+
+  it('keeps the client’s own text apart from what it compares', () => {
+    const own = (sql: string) => [...(check(sql).own ?? [])]
+    expect(own("SELECT CASE WHEN id > 3 THEN 'late' ELSE 'early' END FROM users WHERE email = 'kim@example.net'")).toEqual(['late', 'early'])
+    expect(own('SELECT relname FROM pg_class')).toEqual([])
   })
 })

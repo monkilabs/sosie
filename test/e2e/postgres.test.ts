@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { postgres } from '@sosie/postgres'
+import { queryTool } from '../../packages/postgres/src/mcp.js'
 import { raw, typed } from './wire.js'
 import type pg from 'pg'
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest'
@@ -115,6 +116,21 @@ describe('reading through Sosie', () => {
     expect(relation.relname).toBe('orders')
     const [{ version }] = await query('SELECT version()')
     expect(version).toMatch(/^PostgreSQL/)
+  })
+
+  it.each([
+    'SELECT count(*)::int AS n, count(*)::text AS t FROM users',
+    'SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM orders) AS orders',
+    'SELECT t.n FROM (SELECT count(*) AS n FROM orders GROUP BY user_id) t ORDER BY 1',
+    'WITH placed AS (SELECT user_id, count(*) AS n FROM orders GROUP BY user_id) SELECT max_n.n, (SELECT count(*) FROM placed) AS people FROM placed AS max_n ORDER BY 1',
+    'SELECT coalesce(o.n, 0) AS n FROM users u LEFT JOIN (SELECT user_id, count(*) AS n FROM orders GROUP BY user_id) o ON o.user_id = u.id ORDER BY 1',
+    "SELECT 'users' AS name, count(*) AS n FROM users UNION ALL SELECT 'orders', count(*) FROM orders ORDER BY 1",
+    'SELECT count(*) FILTER (WHERE active) AS active, count(*) OVER () AS groups FROM users GROUP BY country ORDER BY 1, 2',
+    'SELECT n FROM (SELECT count(*) AS n FROM orders GROUP BY user_id) t WHERE n = 2 ORDER BY 1',
+    'SELECT count(*) FROM (SELECT user_id FROM orders GROUP BY user_id HAVING count(*) = 1) t',
+    "SELECT DISTINCT jsonb_typeof(profile) AS kind, jsonb_typeof(profile->'visits') AS visits FROM users ORDER BY 1, 2",
+  ])('shows a count as it is, wherever the query hands it on: %s', async (sql) => {
+    expect(await query(sql)).toEqual((await truth.query(sql)).rows)
   })
 
   it('fakes every column of a UNION, whatever its first arm selects', async () => {
@@ -307,6 +323,54 @@ describe('querying by what you saw', () => {
     expect(listed).toHaveLength(2)
   })
 
+  it('finds a row by a fake in another case, in a pattern, and in lower()', async () => {
+    const [first] = await query('SELECT id, email, full_name FROM users WHERE external_id IS NOT NULL ORDER BY id LIMIT 1')
+    const found = [{ id: first.id }]
+    const upper = first.email.toUpperCase()
+    for (const where of [
+      `lower(email) = '${first.email}'`,
+      `lower(full_name) = '${first.full_name.toLowerCase()}'`,
+      `lower(email) = lower('${upper}')`,
+      `upper(email) = '${upper}'`,
+      `email ILIKE '${upper}'`,
+      `email LIKE '${first.email}'`,
+      `full_name ILIKE '%${first.full_name.toLowerCase()}%'`,
+      `lower(email) IN ('${first.email}', 'x')`,
+    ]) {
+      expect(await query(`SELECT id FROM users WHERE ${where}`), where).toEqual(found)
+    }
+    expect(await query('SELECT id FROM users WHERE lower(email) = $1', [first.email])).toEqual(found)
+    expect(await query('SELECT id FROM users WHERE lower(email) = lower($1)', [upper])).toEqual(found)
+    expect(await query('SELECT id FROM users WHERE email ILIKE $1', [`%${upper}%`])).toEqual(found)
+    expect(await query('SELECT id FROM users WHERE lower(email) = ANY($1)', [[first.email]])).toEqual(found)
+    // What lower(email) itself shows is a fake of its own, and finds its row too.
+    const [{ low }] = await query(`SELECT lower(email) AS low FROM users WHERE id = ${first.id}`)
+    expect(await query(`SELECT id FROM users WHERE lower(email) = '${low}'`)).toEqual(found)
+  })
+
+  it('finds a row by what a json column or a list shows', async () => {
+    const [first] = await query("SELECT id, profile, tags FROM users WHERE profile->'address' IS NOT NULL ORDER BY id LIMIT 1")
+    const found = [{ id: first.id }]
+    const { email, address, visits } = first.profile
+    for (const where of [
+      `profile @> '${JSON.stringify({ email })}'`,
+      `profile @> '${JSON.stringify({ address, visits })}'::jsonb`,
+      `profile->'address' @> '${JSON.stringify(address)}'`,
+      `profile->'address' = '${JSON.stringify(address)}'`,
+      `profile->>'email' = '${email}'`,
+      `lower(profile->>'email') = '${email}'`,
+      `profile->'address'->>'city' ILIKE '${address.city.toUpperCase()}'`,
+      `profile #>> '{address,city}' = '${address.city}'`,
+      `'${first.tags[1]}' = ANY(tags)`,
+      `tags @> ARRAY['${first.tags[1]}']`,
+      `tags @> '{"${first.tags[1]}"}'`,
+    ]) {
+      expect(await query(`SELECT id FROM users WHERE ${where}`), where).toEqual(found)
+    }
+    expect(await query('SELECT id FROM users WHERE profile @> $1', [{ email }])).toEqual(found)
+    expect(await query("SELECT id FROM users WHERE profile->>'email' = $1", [email])).toEqual(found)
+  })
+
   it('finds rows by a faked enum label and boolean', async () => {
     const orders = await query('SELECT id, status FROM orders')
     const status = orders[0].status
@@ -436,13 +500,35 @@ describe('the guard', () => {
         CREATE TABLE documents (id int); ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
         CREATE TABLE events (id int); ALTER TABLE events ENABLE ROW LEVEL SECURITY;
         CREATE TABLE notes (id int); ALTER TABLE notes ENABLE ROW LEVEL SECURITY; CREATE POLICY mine ON notes USING (true);
+        -- Policies it has, none of which lets this login read: another role's, and one for writing.
+        CREATE TABLE letters (id int); ALTER TABLE letters ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY theirs ON letters TO pg_monitor USING (true); CREATE POLICY adding ON letters FOR INSERT WITH CHECK (true);
         CREATE TABLE countries (code text);
-        GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${reader};`)
+        GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${reader};
+        CREATE TABLE drafts (id int);`)
       const limited = await startSosie({ upstream: at(new URL(inject('upstream'))) })
       expect(limited.warnings).toEqual([
-        'Row security hides every row of 2 tables from the login: they have no policy. Give the login BYPASSRLS, or a policy that lets it read.',
-        "Row security shows the login only the rows its policies allow in 1 table: Sosie's answers leave the rest out.",
+        'Row security hides every row of 3 tables (documents, events, letters) from the login: no policy lets it read them. Give the login BYPASSRLS, or a policy that lets it read.',
+        "Row security shows the login only the rows its policies allow in 1 table (notes): Sosie's answers leave the rest out.",
       ])
+      // And its client, which would take no rows for an empty table: describe says it, and the first answer does.
+      const note = (id: string) => limited.schema.entities.find((e) => e.id === id)?.note
+      expect(note('documents')).toMatch(/^Row security hides every row/)
+      expect(note('notes')).toMatch(/only the rows its policies allow/)
+      expect(note('drafts')).toMatch(/may not read this table/)
+      expect(note('countries')).toBeUndefined()
+      const c = await limited.client()
+      const notices: string[] = []
+      c.on('notice', (n) => notices.push(n.message ?? ''))
+      await c.query('SELECT count(*) FROM documents')
+      await c.query('SELECT * FROM documents d JOIN notes n ON n.id = d.id WHERE d.id = $1', [1])
+      await c.query('SELECT * FROM countries')
+      expect(notices).toEqual([
+        "Row security hides every row of documents from Sosie's login, so none is in this answer: it does not mean that there are none.",
+        "Row security shows Sosie's login only the rows its policies allow in notes: this answer, counts included, leaves the rest out.",
+      ])
+      const [answer] = [(await queryTool.run({ sql: 'SELECT * FROM events' }, { address: limited.address } as never)) as { notices?: string[] }]
+      expect(answer.notices).toEqual([expect.stringContaining('Row security hides every row of events')])
       await limited.close()
       // A login that bypasses it, as the owner and a superuser do, sees every row.
       const bypassing = await startSosie({ upstream: at(admin) })
@@ -678,6 +764,23 @@ describe('a team that lets some values pass', () => {
     expect(mixed.length).toBeGreaterThan(40)
     seen.push(countries, statuses, users, mixed)
     await lenient.close()
+  })
+
+  it('gives one person one fake in every field that sosie.yml says holds the same', async () => {
+    const rules = 'references:\n  memberships.code: users.account\n  users.profile.address.city: users.city\n  events.id: users.id\n'
+    const linked = await startSosie({ rules })
+    const c = await linked.client()
+    const [row] = (await c.query("SELECT u.id, u.city, u.account, u.profile, u.profile->'address'->>'city' AS at, m.code, e.id AS event FROM users u JOIN memberships m ON m.user_id = u.id JOIN events e ON e.id = u.id WHERE m.code = u.account")).rows
+    expect(row.profile.address.city).toBe(row.city)
+    expect(row.at).toBe(row.city)
+    expect(row.code).toBe(row.account)
+    expect(row.event).toBe(row.id)
+    for (const where of [`profile @> '{"address": {"city": "${row.city}"}}'`, `profile->'address'->>'city' = '${row.city}'`]) {
+      expect((await c.query(`SELECT id FROM users WHERE ${where}`)).rows, where).toEqual([{ id: row.id }])
+    }
+    expect((await c.query(`SELECT code FROM memberships WHERE code = '${row.account}'`)).rows).toEqual([{ code: row.account }])
+    seen.push(row)
+    await linked.close()
   })
 
   it('gives the same fakes in the next session', async () => {

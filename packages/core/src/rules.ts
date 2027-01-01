@@ -1,6 +1,6 @@
 import { parse } from 'yaml'
 import { FORMATS, type Format } from './fake/formats.js'
-import type { Field, Schema } from './source.js'
+import type { Field, FieldType, Schema } from './source.js'
 
 /** sosie.yml, checked against the neutral schema. */
 export interface Rules {
@@ -8,9 +8,26 @@ export interface Rules {
   pass: Set<string>
   /** Formats for fields Sosie cannot tell from their names. */
   format: Map<string, Format>
+  /** Fields that hold another field's values, each by the id of that field, where the upstream does not say so. */
+  references: Map<string, string>
+  /**
+   * Format and references for what is inside a json field, by the field's id and the keys to it, `profiles.cv.work.name`:
+   * a list adds nothing to the path, and its rule holds for each item. What a path references is a field, or another
+   * such path, whose own rule then references itself: both fake in the domain that its id names.
+   */
+  paths: Map<string, PathRule>
   /** Fields not met yet, for a source that learns its fields: kept, and worth a look. */
   warnings: string[]
 }
+
+/** A rule for what is at a path of a json field: one of the two, or both for a path that others reference. */
+export interface PathRule {
+  format?: Format
+  references?: string
+}
+
+/** The keys of a rule set, at the top of sosie.yml or under a source. */
+export const RULE_KEYS = ['pass', 'format', 'references'] as const
 
 export class RulesError extends Error {
   /** `applied`, from rulesFor: the top's rules the source held all the same, so one that no source holds is told too. */
@@ -28,12 +45,13 @@ export function yamlProblem(file: string, error: unknown): string {
   return `${file}: ${(error as Error).message.split('\n')[0]!.replace(/:\s*$/, '.')}`
 }
 
-export const NO_RULES: Rules = { pass: new Set(), format: new Map(), warnings: [] }
+export const NO_RULES: Rules = { pass: new Set(), format: new Map(), references: new Map(), paths: new Map(), warnings: [] }
 
 /** Rules as one part of sosie.yml writes them, the top's or a source's: not yet checked. */
 export interface RuleSet {
   pass?: unknown
   format?: unknown
+  references?: unknown
 }
 
 export interface RulesFor {
@@ -66,7 +84,26 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
   const fields = new Map<string, Field>()
   for (const entity of schema.entities) for (const field of entity.fields) fields.set(field.id, field)
   const entities = new Map(schema.entities.map((e) => [e.id, e]))
-  const rules: SourceRules = { pass: new Set(), format: new Map(), warnings: [], applied: new Set(), kept: new Set() }
+  const rules: SourceRules = { pass: new Set(), format: new Map(), references: new Map(), paths: new Map(), warnings: [], applied: new Set(), kept: new Set() }
+  /** Where each reference was written, for the checks once all are read: by the field or the path that has it. */
+  const written = new Map<string, { id: string; shared: boolean }>()
+
+  /**
+   * What is inside a json column, `profiles.cv.work.name`: the field that holds the document, by the id its values are
+   * faked under (a view's column by its table's), and the path as rules are kept. A source that learns its fields has
+   * one for each nested value already.
+   */
+  const inJson = (id: string): string | undefined => {
+    if (fields.has(id)) return undefined
+    for (let at = id.lastIndexOf('.'); at > 0; at = id.lastIndexOf('.', at - 1)) {
+      let field = fields.get(id.slice(0, at))
+      if (!field) continue
+      if (field.type.kind !== 'json') return undefined
+      for (let i = 0; field.references && i < 16; i++) field = fields.get(field.references) ?? { ...field, references: undefined }
+      return `${field.id}${id.slice(at).replaceAll('[]', '')}`
+    }
+    return undefined
+  }
 
   /** Why an id names nothing here, without the file's name. */
   const unknownField = (id: string, shared: boolean) => {
@@ -122,6 +159,9 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
           } else if (fields.has(pattern)) {
             rules.pass.add(pattern)
             if (shared) rules.applied.add(pattern)
+          } else if (inJson(pattern)) {
+            if (shared) rules.applied.add(pattern)
+            problems.push(`${where(shared)} ${pattern} is inside a json field, which passes whole or not at all.`)
           } else unknown(pattern, shared, () => rules.pass.add(pattern))
         }
       }
@@ -139,7 +179,43 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
         } else if (fields.has(id)) {
           rules.format.set(id, format as Format)
           if (shared) rules.applied.add(`format:${id}`)
+        } else if (inJson(id)) {
+          rules.paths.set(inJson(id)!, { ...rules.paths.get(inJson(id)!), format: format as Format })
+          if (shared) rules.applied.add(`format:${id}`)
         } else unknown(id, shared, () => rules.format.set(id, format as Format), `format:${id}`)
+      }
+    }
+    if (set.references !== undefined) {
+      if (set.references === null || typeof set.references !== 'object' || Array.isArray(set.references)) {
+        problems.push(`${where(shared)} references maps fields to the field whose values they hold, such as sessions.account: users.id`)
+        return
+      }
+      for (const [id, target] of Object.entries(set.references)) {
+        const held = `references:${id}`
+        if (typeof target !== 'string') {
+          if (shared) rules.applied.add(held)
+          problems.push(`${where(shared)} ${id} references a field, by its id, such as users.id.`)
+          continue
+        }
+        const path = inJson(id)
+        const keep = () => {
+          if (path) rules.paths.set(path, { ...rules.paths.get(path), references: target })
+          else rules.references.set(id, target)
+          written.set(path ?? id, { id, shared })
+        }
+        if (!fields.has(id) && !path) {
+          unknown(id, shared, keep, held)
+          continue
+        }
+        if (shared) rules.applied.add(held)
+        const inside = inJson(target)
+        if (inside && path) {
+          rules.paths.set(path, { ...rules.paths.get(path), references: inside })
+          written.set(path, { id, shared })
+        } else if (inside) {
+          problems.push(`${where(shared)} ${id} references ${target}, which is inside a json field. Turn the two around: let ${target} reference ${id}.`)
+        } else if (!fields.has(target) && !learns) problems.push(`${where(shared)} ${id} references ${target}: ${unknownField(target, shared)}`)
+        else keep()
       }
     }
   }
@@ -148,17 +224,73 @@ export function rulesFor(schema: Schema, { own, shared, file = 'sosie.yml', sour
   const fromTop = new Set(rules.pass)
   check(own, false)
 
+  for (const [id, target] of rules.references) problems.push(...referenceProblem(id, target))
+  for (const [path, rule] of rules.paths) {
+    if (rule.references === undefined) continue
+    const { id, shared } = written.get(path)!
+    if (rule.format) problems.push(`${where(shared)} ${id} references ${rule.references} and has a format: its fakes are those of ${rule.references}. Leave the format out.`)
+    const inside = inJson(rule.references)
+    if (inside) {
+      let next: string | undefined = inside
+      for (let i = 0; next !== undefined && next !== path && i <= rules.paths.size; i++) next = rules.paths.get(next)?.references
+      if (next === path) problems.push(`${where(shared)} ${id} references ${rule.references}, which ${inside === path ? 'is the same place' : 'references it in turn'}.`)
+      const holder = [...rules.pass].find((field) => inside.startsWith(`${field}.`))
+      if (holder) problems.push(`${where(shared)} ${id} references ${rule.references}, inside ${holder}, which passes: it has no fakes to share.`)
+      continue
+    }
+    if (rules.pass.has(rule.references)) problems.push(`${where(shared)} ${id} references ${rule.references}, which passes: it has no fakes to share.`)
+    else if (fields.has(rule.references) && !SHARED.has(kindOf(fields.get(rule.references)!.type))) problems.push(`${where(shared)} ${id} references ${rule.references}, ${NOT_SHARED}`)
+  }
+
   // A field that shares another's values must pass with it, or joins between them break. Told where its rule is.
   for (const id of rules.pass) {
-    const target = fields.get(id)?.references
+    const target = rules.references.get(id) ?? fields.get(id)?.references
     if (target && !rules.pass.has(target)) {
       problems.push(`${where(fromTop.has(id))} ${id} passes but ${target}, whose values it shares, does not. List both or neither.`)
     }
   }
 
   if (problems.length) throw new RulesError(problems, rules.applied)
+  // A path that another references fakes under its own id from here on, as the other does: in a document, a path has
+  // the lists in it, which sosie.yml does not say.
+  for (const { references } of [...rules.paths.values()]) {
+    if (!references || !inJson(references)) continue
+    const target = rules.paths.get(references)
+    if (!target?.references) rules.paths.set(references, { ...target, references })
+  }
   return rules
+
+  /** Why a field cannot share the values of the field sosie.yml gives it, if it cannot. */
+  function referenceProblem(id: string, target: string): string[] {
+    const { shared } = written.get(id)!
+    const at = `${where(shared)} ${id} references ${target}`
+    const [field, other] = [fields.get(id), fields.get(target)]
+    for (let next: string | undefined = target, i = 0; next !== undefined && i <= fields.size; i++) {
+      if (next === id) return [`${at}, which ${target === id ? 'is the field itself' : 'references it in turn'}.`]
+      next = rules.references.get(next) ?? fields.get(next)?.references
+    }
+    if (field?.references && !field.guessed && field.references !== target) {
+      const instead = other && !other.references && !rules.references.has(target) ? ` If ${target} holds them too, let it reference ${field.references}.` : ''
+      return [`${at}, but the source says that it holds the values of ${field.references}.${instead}`]
+    }
+    if (rules.format.has(id)) return [`${at} and has a format: its fakes are those of ${target}. Leave the format out.`]
+    if (!rules.pass.has(id) && rules.pass.has(target)) return [`${at}, which passes, and does not pass itself. List both under pass, or neither.`]
+    // Not met yet, in a source that learns its fields.
+    if (!field || !other) return []
+    if (!SHARED.has(kindOf(field.type)) || !SHARED.has(kindOf(other.type))) return [`${at}, ${NOT_SHARED}`]
+    // A fake is drawn as its key's: text holds any, and a number column no word.
+    if (kindOf(field.type) !== 'string' && kindOf(field.type) !== kindOf(other.type)) {
+      return [`${at}, but ${id} is ${kindOf(field.type)} and ${target} is ${kindOf(other.type)}${kindOf(other.type) === 'string' ? `: let ${target} reference ${id} instead` : ''}.`]
+    }
+    return []
+  }
 }
+
+/** Kinds whose fakes are drawn and kept, so that two fields can share them. A flag's or a label's fake is a shuffle. */
+const SHARED = new Set<FieldType['kind']>(['string', 'integer', 'decimal', 'uuid', 'ip', 'objectid', 'date', 'datetime', 'time'])
+const NOT_SHARED = 'but only text, numbers, ids, addresses and dates share fakes.'
+/** A field's kind, or that of an array's items. */
+const kindOf = (type: FieldType): FieldType['kind'] => (type.kind === 'array' ? kindOf(type.of) : type.kind)
 
 /**
  * The top's rules that only a source that learns its fields kept, and no source knows: kept, as they may name a field
@@ -171,7 +303,7 @@ export function unmetRules(sources: SourceRules[], file = 'sosie.yml'): string[]
     for (const id of rules.applied) if (!rules.kept.has(id)) known.add(id)
     for (const id of rules.kept) kept.add(id)
   }
-  return [...kept].filter((id) => !known.has(id)).map((id) => `${file}: ${id.replace(/^format:/, '')} is not known yet: it applies once Sosie meets it.`)
+  return [...kept].filter((id) => !known.has(id)).map((id) => `${file}: ${id.replace(/^(format|references):/, '')} is not known yet: it applies once Sosie meets it.`)
 }
 
 /** The top's rules no source held: a typo, or a source missing from sosie.yml. Every one of them, at once. */
@@ -186,14 +318,16 @@ export function unheldRules(shared: RuleSet, held: Iterable<Set<string>>, file =
   for (const pattern of Array.isArray(shared.pass) ? (shared.pass as unknown[]) : []) {
     if (typeof pattern === 'string' && !all.has(pattern)) problems.push(`${file}: ${pattern} names no table of any source.${meant(pattern)}`)
   }
-  if (shared.format && typeof shared.format === 'object' && !Array.isArray(shared.format)) {
-    for (const id of Object.keys(shared.format)) if (!all.has(`format:${id}`)) problems.push(`${file}: ${id} is not a field of any source.${meant(id)}`)
+  for (const key of ['format', 'references'] as const) {
+    const set = shared[key]
+    if (!set || typeof set !== 'object' || Array.isArray(set)) continue
+    for (const id of Object.keys(set)) if (!all.has(`${key}:${id}`)) problems.push(`${file}: ${id} is not a field of any source.${meant(id)}`)
   }
   return problems
 }
 
 /**
- * Parse and check rules alone, as one source holds to them: a file of `pass` and `format` and nothing else. Every
+ * Parse and check rules alone, as one source holds to them: a file of `pass`, `format` and `references` and nothing else. Every
  * problem is reported at once, each naming what is wrong. For a source that `learns` its fields, a field not met yet
  * is kept, with a warning.
  */
@@ -205,12 +339,12 @@ export function loadRules(text: string, schema: Schema, file = 'sosie.yml', { le
     throw new RulesError([yamlProblem(file, error)])
   }
   if (doc == null) return NO_RULES
-  if (typeof doc !== 'object' || Array.isArray(doc)) throw new RulesError([`${file}: expected the keys pass and format.`])
+  if (typeof doc !== 'object' || Array.isArray(doc)) throw new RulesError([`${file}: expected the keys pass, format and references.`])
   const problems: string[] = []
   for (const key of Object.keys(doc)) {
-    if (key === 'pass' || key === 'format') continue
-    const hint = suggest(key, ['pass', 'format'])
-    problems.push(`${file}: ${key} is not a key.${hint ? ` Did you mean ${hint}?` : ''} Keys: pass, format.`)
+    if ((RULE_KEYS as readonly string[]).includes(key)) continue
+    const hint = suggest(key, [...RULE_KEYS])
+    problems.push(`${file}: ${key} is not a key.${hint ? ` Did you mean ${hint}?` : ''} Keys: ${RULE_KEYS.join(', ')}.`)
   }
   let rules: SourceRules | undefined
   try {

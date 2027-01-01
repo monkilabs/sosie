@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+Postgres: what a first project ran into. Connections to another machine are encrypted, counts are real in more places, a
+fake is found by more kinds of search, and `sosie.yml` can say which fields hold the same values. Nothing in `sosie.yml`
+needs changing.
+
+- **Encrypted by default.** Sosie encrypts its connection to a Postgres database on another machine. Before, it did so
+  only if the connection string asked, and said nothing when it didn't. Where the server has no TLS, Sosie connects
+  without it, and warns at start. `sslmode=disable` turns it off, and `sslmode=verify-full` also checks who answers.
+- A certificate that your machine doesn't trust gets an error that says what to add to the connection string.
+- **Counts.** A `count(…)` from a subquery or a CTE, in a cast, in `coalesce(n, 0)` or in every arm of a `UNION` is real.
+  Before, each came back faked, though the docs said that counts are real. The docs now also say which counts stay fakes:
+  those of rows that a value made, such as `jsonb_array_elements` or `generate_series`.
+- `jsonb_typeof(…)` says `array` or `object`, as it is. Before, it came back as another word.
+- **Searching by a fake** works with `lower(email) = '…'`, `ILIKE`, `LIKE` with a whole fake, `profile->>'email' = '…'`,
+  `profile @> '{"email": "…"}'`, `tags @> '{…}'` and `'…' = ANY(tags)`. Before, most of these found nothing, or only
+  some of the rows.
+- **`references`** is a new key of `sosie.yml`, for fields that hold another field's values where the database has no
+  foreign key: `sessions.account: users.id`. Both then show the same fakes, and a join between them works.
+- `format` and `references` also take a path into a JSON column, such as `users.profile.address.city: users.city`, so a
+  person has one name and one city in a table and in a document.
+- **Row level security.** An answer from a table that hides rows from Sosie's login comes with a notice, and `describe`
+  has a note on the table. Before, only Sosie's terminal said so, and an agent took the table for empty. The warning at
+  start names the tables, and counts a table whose policies are all for somebody else as one that hides every row.
+- `describe` notes the tables that Sosie's login may not read.
+- `sosie scan` no longer takes a word that the query itself wrote, such as a label in a `CASE`, for a real value, nor
+  the `array` of `jsonb_typeof`.
+- A path into a JSON column that passes is faked where the query doesn't settle which table it is from, such as after
+  `SET search_path`. Name the table with its schema: `public.users`.
+
 ## 0.8.2, 1 January 2027
 
 Sosie says which Node it needs. Nothing in `sosie.yml` needs changing.

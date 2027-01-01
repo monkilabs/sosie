@@ -102,7 +102,7 @@ transcript: Tonic's Privacy Hub reports which columns are protected, and hoop.de
   through Sosie.
 - **Access for a team.** Sign-in, approvals, a record of who ran what: hoop.dev is an access gateway first. Sosie has no
   users; anyone who reaches its address can query the fakes ([Security](../security/#what-it-does-not-protect-against)).
-- **Totals that must be real.** Sosie fakes what a query computes, all but `count(…)`, so `sum(total)` is a fake. A
+- **Totals that must be real.** Sosie fakes what a query computes, all but a `count(…)` of rows, so `sum(total)` is a fake. A
   copy masked with noise, such as Greenmask's noise transformers, keeps totals close to the real ones.
 
 ## Together

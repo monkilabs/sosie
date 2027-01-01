@@ -57,6 +57,7 @@ describe('rewriting a request', () => {
       seen.push([fake, near?.id])
       return ({ 'User.id:u-87': 'u-1', 'User.email:kim@example.net': 'real@corp.test', 'Post.title:Fake title': 'Real title' } as Record<string, string>)[`${near?.id}:${fake}`]
     },
+    lookupJson: () => undefined,
     scrub: (t) => t,
     turnedBack: () => false,
   }

@@ -1,4 +1,4 @@
-import { connect } from 'node:net'
+import { connect, isIPv4 } from 'node:net'
 import pg from 'pg'
 
 /** A message from the upstream server, as pg's protocol parser reads it. */
@@ -38,6 +38,8 @@ const CLIENT_EVENTS = [
 
 export interface UpstreamOptions {
   statementTimeout: number
+  /** Whether to encrypt, where neither the connection string nor the environment says: see Upstream.first. */
+  encrypt?: boolean
 }
 
 export const IDLE_IN_TRANSACTION = 300_000
@@ -51,7 +53,7 @@ const STARTUP_SETTINGS = ['statement_timeout', 'lock_timeout', 'idle_in_transact
  * `options` are kept, before Sosie's, so Sosie's win; start-up settings in
  * the connection string, which Postgres would apply after Sosie's, are dropped.
  */
-export function config(upstream: URL, { statementTimeout }: UpstreamOptions): pg.ClientConfig {
+export function config(upstream: URL, { statementTimeout, encrypt }: UpstreamOptions): pg.ClientConfig {
   const url = new URL(upstream.href)
   const own = url.searchParams.get('options') ?? ''
   for (const name of ['options', ...STARTUP_SETTINGS]) url.searchParams.delete(name)
@@ -73,7 +75,44 @@ export function config(upstream: URL, { statementTimeout }: UpstreamOptions): pg
     options: settings.join(' ').trim(),
     application_name: 'sosie',
     connectionTimeoutMillis: 10_000,
+    ...(encrypt !== undefined && { ssl: encrypt ? { rejectUnauthorized: false } : false }),
   }
+}
+
+/** The host a connection string names, as pg reads it: a name, an address, or a folder with a socket in it. */
+export function hostOf(upstream: URL): string {
+  const named = upstream.searchParams.get('host') || decodeURIComponent(upstream.hostname)
+  return named.replace(/^\[(.*)\]$/, '$1') || process.env.PGHOST || 'localhost'
+}
+
+/** Whether a host is another machine: what goes to this one, or through a socket, crosses no network. */
+export const remote = (host: string) => !(host.startsWith('/') || host.toLowerCase() === 'localhost' || host === '::1' || (isIPv4(host) && host.startsWith('127.')))
+
+/** What in a connection string says how pg encrypts. */
+const TLS_SETTINGS = ['sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslnegotiation']
+const saysTls = (upstream: URL) => TLS_SETTINGS.some((name) => upstream.searchParams.has(name)) || !!process.env.PGSSLMODE
+
+/** What pg says when the server answers that it has no TLS: the one reason to go on without it. */
+const NO_TLS = 'The server does not support SSL connections'
+
+/** What Node and OpenSSL say of a certificate they do not take. */
+const CERTIFICATE = /^(SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_\w+|CERT_\w+|ERR_TLS_CERT_ALTNAME_INVALID|HOSTNAME_MISMATCH|INVALID_CA)$/
+
+/** Why a connection failed, with what to change in the connection string where it is about encryption. */
+export function reason(error: unknown, upstream: URL): string {
+  const { code = '', message } = error as { code?: string; message: string }
+  if (message === NO_TLS) return 'the server has no TLS, which the connection string asks for. sslmode=disable connects without it, unencrypted'
+  if (CERTIFICATE.test(code)) {
+    return (
+      `${message}. The connection string asks Sosie to check the server's certificate, and this machine does not trust it for this host. ` +
+      "Add sslrootcert= and the path to your provider's CA certificate. sslmode=no-verify encrypts without checking who answers"
+    )
+  }
+  // Sosie's own try, of a server that neither takes TLS nor says so: going on without would be for anyone between to choose.
+  if (remote(hostOf(upstream)) && !saysTls(upstream) && (/^(EPROTO|ERR_SSL_\w+)$/.test(code) || /establishing an SSL connection|terminated unexpectedly/.test(message))) {
+    return `${message}, as Sosie asked for an encrypted connection. If the server has no TLS, sslmode=disable connects without it`
+  }
+  return message
 }
 
 /**
@@ -107,6 +146,31 @@ export class Upstream {
     client.on('error', () => {})
     await client.connect()
     return new Upstream(client, parameters)
+  }
+
+  /**
+   * The first connection: it runs `work`, and settles how the later ones encrypt. A connection string that says nothing
+   * of TLS would make pg send everything in the clear, so to another machine Sosie asks for TLS, and goes on without it
+   * only where the server answers that it has none. It does not check the certificate: many providers sign their own,
+   * and the string asks for the check (sslmode=verify-full). Sessions then do as this one did, so nobody between can
+   * have a later one sent in the clear.
+   */
+  static async first<T>(upstream: URL, options: UpstreamOptions, work: (client: pg.Client) => Promise<T>): Promise<{ result: T; encrypted: boolean; encrypt?: boolean }> {
+    const attempt = async (encrypt?: boolean) => {
+      let encrypted = false
+      const result = await Upstream.query(upstream, { ...options, ...(encrypt !== undefined && { encrypt }) }, (client) => {
+        encrypted = !!(client as unknown as { connection: { stream: { encrypted?: boolean } } }).connection.stream.encrypted
+        return work(client)
+      })
+      return { result, encrypted, ...(encrypt !== undefined && { encrypt }) }
+    }
+    if (!remote(hostOf(upstream)) || saysTls(upstream)) return attempt()
+    try {
+      return await attempt(true)
+    } catch (error) {
+      if ((error as Error).message !== NO_TLS) throw error
+      return attempt(false)
+    }
   }
 
   /** Run a plain query with pg's own machinery: only before the relay starts, for schema reading. */

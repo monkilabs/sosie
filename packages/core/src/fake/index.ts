@@ -2,12 +2,13 @@ import { base, en, Faker as FakerJs } from '@faker-js/faker'
 import { planner, type FieldPlan } from '../domains.js'
 import type { Rules } from '../rules.js'
 import type { Store } from '../store.js'
-import type { Faker, Field, FieldType, Pace, RequestScope, Schema, Value } from '../source.js'
+import type { Faker, Field, FieldType, Lookup, Pace, RequestScope, Schema, Value } from '../source.js'
 import { formatByName, PERSONAL, type Format } from './formats.js'
 import { Random, shape } from './random.js'
 import { timestampSpellings, fakeScalar, type ScalarKind } from './types.js'
 
 const SCANNABLE = new Set<FieldType['kind']>(['string', 'integer', 'decimal', 'uuid', 'ip', 'objectid'])
+const SCALARS = new Set<FieldType['kind']>(['string', 'integer', 'decimal', 'uuid', 'date', 'datetime', 'time', 'interval', 'bits', 'ip', 'objectid'])
 const TRUE = /^(t|true|y|yes|on|1)$/i
 const BOOLEAN = /^(t|f|true|false|y|n|yes|no|on|off|1|0)$/i
 /** A key of a json column that looks like structure: a lowercase or camelCase word, perhaps ending in a number. */
@@ -85,6 +86,9 @@ class Starts {
 
 /** A word of text, as a label is written: letters, digits, _ and -. */
 const WORD = /[\p{L}\p{N}_-]+/gu
+
+/** The last key of a path into a json document: name, of .work[].name. */
+const lastKey = (path: string) => /([^.[\]]+)(?:\[\])*$/.exec(path)?.[1] ?? ''
 
 /** Whether a value a request turned back may be echoed: it has a letter, or is long. A short number may be any count. */
 const counts = (real: string) => /\p{L}/u.test(real) || real.length >= 6
@@ -209,6 +213,8 @@ class Echoes {
 /** The core's Faker: every value a source returns goes through it, and every fake a client sends comes back through it. */
 export function createFaker({ schema, rules, store }: { schema: Schema; rules: Rules; store: Store }): Faker {
   const planOf = planner(schema, rules)
+  const byId = new Map(schema.entities.flatMap((e) => e.fields.map((f) => [f.id, f] as const)))
+  const planById = (id: string) => (byId.has(id) ? planOf(byId.get(id)!) : undefined)
   // A field that passes now shows its values by the developer's choice: those it was faked with before its rule, in
   // its own domain, are no longer looked for in transcripts. A shared domain (format:email) is other fields' too.
   for (const field of schema.entities.flatMap((e) => e.fields)) if (planOf(field).domain === null) store.unscan(field.id)
@@ -245,7 +251,7 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
   /** Enum labels map to other labels of the same enum, by a fixed shuffle per domain. */
   const shuffled = (domain: string, labels: string[]) => new Random(store.seed(domain, '\0enum')).shuffle(labels)
 
-  const scalar = (real: string, type: FieldType & { kind: ScalarKind }, domain: string, plan: Pick<FieldPlan, 'format' | 'unique' | 'words'>) => {
+  const scalar = (real: string, type: FieldType & { kind: ScalarKind }, domain: string, plan: Pick<FieldPlan, 'format' | 'unique' | 'words'>, own?: ReadonlySet<string>) => {
     const draw = (seed: Uint8Array, attempt: number) => {
       const random = new Random(seed)
       fakerJs.seed(random.words())
@@ -255,8 +261,31 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
     if (type.kind === 'bytes') return draw(store.seed(domain, real), 0)
     // A value that is a name in the schema (a category `Data`, beside a column `data`) is in every transcript of a
     // query on it: sosie scan does not look for it, or it would find it everywhere.
-    const scannable = SCANNABLE.has(type.kind) && !plan.words && !schemaNames.has(real.toLowerCase())
+    // Nor for a computed value that is the query's own text, a label in a CASE: whoever wrote it said it first.
+    const scannable = SCANNABLE.has(type.kind) && !plan.words && !schemaNames.has(real.toLowerCase()) && !own?.has(real)
     return store.fake(domain, real, { unique: plan.unique, scannable }, draw)
+  }
+
+  /**
+   * How a leaf of a json document is faked, by where it is: as sosie.yml says of its path, in the format its key names,
+   * or in the path's own domain. `domain` is the document's: the id of the field that holds it.
+   */
+  const leafPlan = (domain: string, path: string, key: string): { domain: string; format?: Format; type?: FieldType & { kind: ScalarKind } } => {
+    const formatted = (format: Format | undefined, own: string) => ({ domain: format && PERSONAL.has(format) ? `format:${format}` : own, ...(format && { format }) })
+    let at = `${domain}${path.replaceAll('[]', '')}`
+    let rule = rules.paths.size ? rules.paths.get(at) : undefined
+    // A path may reference another, and that one a third, or a field.
+    while (rule?.references && rule.references !== at && rules.paths.has(rule.references)) {
+      at = rule.references
+      rule = rules.paths.get(at)
+    }
+    if (rule?.references === at) return formatted(rule.format ?? formatByName({ name: lastKey(at) }), at)
+    if (rule?.references) {
+      const plan = planById(rule.references)
+      // Without one (a field that passes, or not met yet), the path keeps fakes of its own.
+      if (plan?.domain) return { domain: plan.domain, ...(plan.format && { format: plan.format }), ...(plan.type && SCALARS.has(plan.type.kind) && { type: plan.type as FieldType & { kind: ScalarKind } }) }
+    }
+    return formatted(rule?.format ?? formatByName({ name: key }), `${domain}.$${path}`)
   }
 
   /**
@@ -264,13 +293,13 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
    * column, structure is a key that looks like a word. In JSON a query builds (json_object_agg,
    * jsonb_build_object, row_to_json), structure is a name in the schema or a key the client wrote.
    */
-  function* json(real: string, domain: string, structure: (key: string) => boolean, at = '', text = false): Steps<string> {
+  function* json(real: string, domain: string, structure: (key: string) => boolean, at = '', text = false, own?: ReadonlySet<string>): Steps<string> {
     let doc: unknown
     try {
       doc = JSON.parse(real)
     } catch {
       // A path's text (->>) of a string leaf is the string, unquoted.
-      if (!text) return scalar(real, { kind: 'string' }, domain, { unique: false })
+      if (!text) return scalar(real, { kind: 'string' }, domain, { unique: false }, own)
       doc = real
     }
     function* walk(node: unknown, path: string, key: string): Steps<unknown> {
@@ -297,19 +326,19 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
       }
       // One value at a time: a caller that paces may let other clients in here.
       yield
-      const format = formatByName({ name: key })
-      const leafDomain = format && PERSONAL.has(format) ? `format:${format}` : `${domain}.$${path}`
-      if (typeof node === 'string') return scalar(node, { kind: 'string' }, leafDomain, { unique: true, ...(format && { format }) })
+      const leaf = leafPlan(domain, path, key)
+      if (typeof node === 'string') return scalar(node, leaf.type ?? { kind: 'string' }, leaf.domain, { unique: true, ...(leaf.format && { format: leaf.format }) }, own)
       if (typeof node === 'number') {
-        const kind = Number.isInteger(node) ? 'integer' : 'decimal'
-        return Number(scalar(String(node), { kind }, leafDomain, { unique: true }))
+        const fakeValue = scalar(String(node), leaf.type ?? { kind: Number.isInteger(node) ? 'integer' : 'decimal' }, leaf.domain, { unique: true })
+        // The field a rule names may hold text: a fake that is no number stays text.
+        return Number.isFinite(Number(fakeValue)) ? Number(fakeValue) : fakeValue
       }
-      if (typeof node === 'boolean') return flips(leafDomain) ? !node : node
+      if (typeof node === 'boolean') return flips(leaf.domain) ? !node : node
       return null
     }
     // From where the value is in its document: a path's leaves get the domains, and the formats their keys name, that
     // they have in the whole document.
-    const out = yield* walk(doc, at, /([^.[\]]+)(?:\[\])*$/.exec(at)?.[1] ?? '')
+    const out = yield* walk(doc, at, lastKey(at))
     return text && typeof out === 'string' ? out : JSON.stringify(out)
   }
 
@@ -319,12 +348,13 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
     domain: string,
     plan: Pick<FieldPlan, 'format' | 'unique'>,
     structure: (key: string) => boolean,
+    own?: ReadonlySet<string>,
   ): Steps<Value> {
     if (value === null) return null
     if (Array.isArray(value)) {
       const of = type.kind === 'array' || type.kind === 'range' ? type.of : type
       const out: Value[] = []
-      for (const item of value) out.push(yield* fake(item, of, domain, plan, structure))
+      for (const item of value) out.push(yield* fake(item, of, domain, plan, structure, own))
       return out
     }
     switch (type.kind) {
@@ -336,7 +366,7 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
         return at >= 0 ? labels[at]! : new Random(store.seed(domain, value)).pick(labels)
       }
       case 'json':
-        return yield* json(value, domain, structure, type.at, type.text)
+        return yield* json(value, domain, structure, type.at, type.text, own)
       case 'bits':
         // One bit is a flag: flipped or not, once per domain, as a boolean is, so two values never share a fake.
         return value === '0' || value === '1' ? flip(value, domain) : scalar(value, type, domain, plan)
@@ -347,7 +377,7 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
         // A source that could not split an array or a range hands over its text: keep its shape, never its contents.
         return shape(value, new Random(store.seed(domain, value)))
       default:
-        return scalar(value, type, domain, plan)
+        return scalar(value, type, domain, plan, own)
     }
   }
 
@@ -400,7 +430,7 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
   }
 
   const ofNoField = (value: Value, type: FieldType, sent: string, scope: RequestScope | undefined) =>
-    fake(value, type, `computed:${type.kind}`, { unique: false }, (k) => (names.has(k) || appears(sent, k)) && !echoed(scope, k))
+    fake(value, type, `computed:${type.kind}`, { unique: false }, (k) => (names.has(k) || appears(sent, k)) && !echoed(scope, k), scope?.own)
 
   return {
     value(value, field, scope) {
@@ -427,42 +457,97 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
       const substituted = new Map<string, string>(from ? substitutions.get(from) : undefined)
       const labels = new Map<string, string>(from ? labelled.get(from) : undefined)
 
-      const lookup = (fakeValue: string, near?: Field): string | undefined => {
+      /** The real values of a fake, as it is written, or else however it is cased where the query ignores case. */
+      const realsOf = (fakeValue: string, domain: string | undefined, how: Lookup) => {
+        const reals = store.reals(fakeValue, domain)
+        return reals.length || !how.ignoreCase ? reals : store.reals(fakeValue, domain, { ignoreCase: true })
+      }
+
+      const lookup = (fakeValue: string, near?: Field, how: Lookup = {}): string | undefined => {
         if (!near) {
-          const reals = store.reals(fakeValue)
-          return reals.length === 1 ? record(reals[0]!, fakeValue) : undefined
+          const reals = realsOf(fakeValue, undefined, how)
+          return reals.length === 1 ? record(reals[0]!, fakeValue, how) : undefined
         }
         const plan = planOf(near)
         if (plan.domain === null) return undefined
         const type = near.type.kind === 'array' || near.type.kind === 'range' ? near.type.of : near.type
         switch (type.kind) {
           case 'boolean':
-            return label(flip(fakeValue, plan.domain), fakeValue)
+            return label(flip(fakeValue, plan.domain), fakeValue, how)
           case 'enum': {
             const at = shuffled(plan.domain, type.labels).indexOf(fakeValue)
-            return at >= 0 ? label(type.labels[at]!, fakeValue) : undefined
+            return at >= 0 ? label(type.labels[at]!, fakeValue, how) : undefined
           }
-          case 'json':
+          case 'json': {
+            // A path's text (data->>'city'): what a leaf there is a fake of. A document is looked up by lookupJson.
+            if (!type.text) return undefined
+            const leaf = leafPlan(plan.domain, type.at ?? '', lastKey(type.at ?? ''))
+            const [real] = realsOf(fakeValue, leaf.domain, how)
+            if (real !== undefined) return record(real, fakeValue, how)
+            if (fakeValue === 'true' || fakeValue === 'false') return label(flip(fakeValue, leaf.domain), fakeValue, how)
+            return lookup(fakeValue, undefined, how)
+          }
           case 'bytes':
           case 'unknown':
             return undefined
           case 'bits':
             // One bit is a flag, flipped as a boolean is and never stored: turned back by the same flip.
-            if (fakeValue === '0' || fakeValue === '1') return label(flip(fakeValue, plan.domain), fakeValue)
+            if (fakeValue === '0' || fakeValue === '1') return label(flip(fakeValue, plan.domain), fakeValue, how)
           // falls through
           default: {
             // Where a field has more values than fakes to draw from (first names, in a large table), two share one. The
             // first is taken: left as written, the fake would find whatever row really holds it, another person's.
             for (const spelling of type.kind === 'datetime' ? timestampSpellings(fakeValue) : [fakeValue]) {
-              const [real] = store.reals(spelling, plan.domain)
-              if (real !== undefined) return record(real, fakeValue)
+              const [real] = realsOf(spelling, plan.domain, how)
+              if (real !== undefined) return record(real, fakeValue, how)
             }
             return undefined
           }
         }
       }
 
-      const label = (real: string, fakeValue: string) => {
+      const lookupJson = (text: string, near: Field): string | undefined => {
+        const plan = planOf(near)
+        const type = near.type
+        if (plan.domain === null || type.kind !== 'json' || type.text) return undefined
+        let doc: unknown
+        try {
+          doc = JSON.parse(text)
+        } catch {
+          return undefined
+        }
+        const domain = plan.domain
+        let changed = false
+        const turned = (real: string | undefined, fakeValue: string) => {
+          if (real === undefined) return undefined
+          if (real !== fakeValue) changed = true
+          return real
+        }
+        const walk = (node: unknown, path: string, key: string): unknown => {
+          if (Array.isArray(node)) return node.map((item) => walk(item, `${path}[]`, key))
+          if (node && typeof node === 'object') {
+            return Object.fromEntries(
+              Object.entries(node).map(([k, v]) => {
+                if (KEY_WORD.test(k) || names.has(k)) return [k, walk(v, `${path}.${k}`, k)]
+                const [real] = store.reals(k, `${domain}.$${path}.*key`)
+                return [turned(real === undefined ? undefined : record(real, k), k) ?? k, walk(v, `${path}.*`, '')]
+              }),
+            )
+          }
+          const leaf = leafPlan(domain, path, key)
+          if (typeof node === 'boolean') return turned(label(flip(String(node), leaf.domain), String(node)), String(node)) === 'true'
+          if (typeof node !== 'string' && typeof node !== 'number') return node
+          const [found] = store.reals(String(node), leaf.domain)
+          const real = turned(found === undefined ? undefined : record(found, String(node)), String(node))
+          if (real === undefined) return node
+          return typeof node === 'number' && Number.isFinite(Number(real)) ? Number(real) : real
+        }
+        const out = walk(doc, type.at ?? '', lastKey(type.at ?? ''))
+        return changed ? JSON.stringify(out) : undefined
+      }
+
+      const label = (found: string, fakeValue: string, { as }: Lookup = {}) => {
+        const real = as ? as(found) : found
         if (real !== fakeValue && labels.get(real.toLowerCase()) !== fakeValue) {
           labels.set(real.toLowerCase(), fakeValue)
           echoes.delete(scope)
@@ -470,16 +555,21 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
         return real
       }
 
-      const record = (real: string, fakeValue: string) => {
-        if (real !== fakeValue && substituted.get(real) !== fakeValue) {
+      const record = (found: string, fakeValue: string, { as }: Lookup = {}) => {
+        const sent = as ? as(found) : found
+        // As the row holds it, and as the query was sent: an answer or an error may quote either.
+        for (const real of new Set([found, sent])) {
+          if (real === fakeValue || substituted.get(real) === fakeValue) continue
           substituted.set(real, fakeValue)
           echoes.delete(scope)
         }
-        return real
+        return sent
       }
 
       const scope: RequestScope = {
         lookup,
+        lookupJson,
+        ...(from?.own && { own: from.own }),
         turnedBack: (text) => turnedBack(scope, text),
         scrub(text) {
           let out = text

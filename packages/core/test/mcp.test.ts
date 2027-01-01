@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { describe, expect, it } from 'vitest'
+import { withReferences } from '../src/domains.js'
 import { serveMcp } from '../src/mcp.js'
 import type { McpTool, Running } from '../src/source.js'
 import { schema } from '../../../test/memory-source/fixtures.js'
@@ -69,6 +70,11 @@ describe('sosie mcp', () => {
       type: 'enum(new, paid, shipped)',
       passes: 'real values, listed in sosie.yml',
     })
+    // What a source says of an entity, and the references sosie.yml adds.
+    const noted = withReferences({ entities: schema.entities.map((e) => (e.id === 'orders' ? { ...e, note: 'Rows are hidden.' } : e)) }, { references: new Map([['orders.note', 'users.name']]) })
+    const more = JSON.parse(text(await (await connect(async () => [{ ...one, schema: noted }])).callTool({ name: 'describe', arguments: { entity: 'orders' } })))
+    expect(more.sources[0].entities[0].note).toBe('Rows are hidden.')
+    expect(more.sources[0].entities[0].fields).toContainEqual({ field: 'note', type: 'string', references: 'users.name' })
     const missing = await mcp.callTool({ name: 'describe', arguments: { entity: 'order' } })
     expect(missing.isError).toBe(true)
     expect(text(missing)).toMatch(/order is not an entity of any upstream/)

@@ -120,10 +120,10 @@ sources:
     port: 7700
 `),
     ).toEqual([
-      'sosie.yml: max_rows is not a key. Did you mean max-rows? Keys: sources, pass, format, host, max-rows, timeout.',
+      'sosie.yml: max_rows is not a key. Did you mean max-rows? Keys: sources, pass, format, references, host, max-rows, timeout.',
       'sosie.yml: timeout is a whole number from 1 to 3600, not 0.',
       'sosie.yml: sources.Shop: a source is named in lowercase letters, digits, - and _, a letter first.',
-      'sosie.yml: sources.crm.upstrem is not a key of a source. Did you mean upstream? Keys: upstream, kind, schema, headers, refuse, port, host, max-rows, timeout, pass, format.',
+      'sosie.yml: sources.crm.upstrem is not a key of a source. Did you mean upstream? Keys: upstream, kind, schema, headers, refuse, port, host, max-rows, timeout, pass, format, references.',
       'sosie.yml: sources.crm.kind is one of postgres, mysql, rest, graphql. Did you mean postgres?',
       'sosie.yml: sources.crm.port is a whole number from 0 to 65535, not 70000.',
       "sosie.yml: sources.api.port: 7700 is web's port too.",
@@ -153,8 +153,8 @@ sources:
       [`host: ""\n${shop}`, 'sosie.yml: host is an address to listen on, such as 127.0.0.1.'],
       [`max-rows: 0\n${shop}`, 'sosie.yml: max-rows is a whole number from 1, not 0.'],
       [`timeout: 3601\n${shop}`, 'sosie.yml: timeout is a whole number from 1 to 3600, not 3601.'],
-      [`database: shop\n${shop}`, 'sosie.yml: database is not a key. Keys: sources, pass, format, host, max-rows, timeout.'],
-      [`${shop}    database: shop\n`, 'sosie.yml: sources.shop.database is not a key of a source. Keys: upstream, kind, schema, headers, refuse, port, host, max-rows, timeout, pass, format.'],
+      [`database: shop\n${shop}`, 'sosie.yml: database is not a key. Keys: sources, pass, format, references, host, max-rows, timeout.'],
+      [`${shop}    database: shop\n`, 'sosie.yml: sources.shop.database is not a key of a source. Keys: upstream, kind, schema, headers, refuse, port, host, max-rows, timeout, pass, format, references.'],
       [`${shop}    kind: 5\n`, 'sosie.yml: sources.shop.kind is one of postgres, mysql, rest, graphql.'],
     ] as const) {
       expect(problems(text), text).toEqual([problem])

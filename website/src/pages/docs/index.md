@@ -221,7 +221,7 @@ Then the command is just `sosie`: `sosie`, `sosie init`, `sosie mcp` and `sosie 
 - **Order and ranges follow the real values.** `ORDER BY id` sorts by the real ids, so the fakes come back out of
   order; `WHERE total > 100` compares real totals.
 - **Values a query computes are fakes too.** `sum(total)`, `avg(total)` and `max(id)` come back as fakes, which add up to
-  nothing. `count(…)` is real.
+  nothing. A `count(…)` of your tables' rows is real.
 - **JSON that a query builds is faked by itself.** The `id` inside `json_agg(…)` or `json_build_object(…)` is another fake
   than the column `id`, so it points at somebody else, and `pass` has no effect there. Select the columns themselves.
 - **Booleans and enum labels are only shuffled** among themselves, so some come back as they are.

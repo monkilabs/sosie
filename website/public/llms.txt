@@ -29,7 +29,7 @@ Then go in this order:
 - Every value is a fake, except in the fields that the person's `sosie.yml` lets pass. Don't edit that file to let more through unless they ask you to.
 - `ORDER BY` and ranges follow the real values, so fakes come back out of order.
 - `LIKE '%part%'` filters the real values, so a piece of a fake finds nothing. Match a whole fake with `=`.
-- `count(…)` is real. Other computed values, such as `sum(…)` and `avg(…)`, are fakes. `EXPLAIN` is refused.
+- A `count(…)` of the tables' rows is real. Other computed values, such as `sum(…)` and `avg(…)`, are fakes. `EXPLAIN` is refused.
 - Don't try to work out a real value through filters. The person set Sosie up so that you don't see it.
 - After a session, `npx @sosie/cli scan <folder of transcripts>` looks for real values that reached one.
 

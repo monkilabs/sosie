@@ -49,13 +49,41 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO sosie_reader
 
 > **Row-level security.** A table with row-level security on shows a login only the rows its policies allow. With no
 > policy for this login, as on a Supabase project with RLS on and no policies, it sees no rows: give it a policy, or
-> `BYPASSRLS`. Sosie says at start how many tables hide rows from its login, so an empty answer is not taken for an
-> empty table:
+> `BYPASSRLS`. Sosie says at start which tables hide rows from its login, so an empty answer is not taken for an empty
+> table:
 >
 > ```
->   ! app: Row security hides every row of 6 tables from the login: they have no policy. Give the login BYPASSRLS, or
->     a policy that lets it read.
+>   ! app: Row security hides every row of 2 tables (documents, events) from the login: no policy lets it read them.
+>     Give the login BYPASSRLS, or a policy that lets it read.
 > ```
+>
+> Whoever asks is told as well: the first answer that reads such a table comes with a notice, and `describe` has a note
+> on it. It also notes each table that the login may not read at all.
+
+## Encryption
+
+Sosie encrypts its connection to a database on another machine, whether the connection string asks for it or not. Where
+the server has no TLS, it connects without, and warns at start:
+
+```
+  ! app: The connection to db.internal is not encrypted: whoever is on the network between can read the real values
+    Sosie reads. The database has no TLS: turn it on there, or connect through a tunnel.
+```
+
+What the connection string says about it wins, and so does `PGSSLMODE`:
+
+| In the connection string | The connection |
+| --- | --- |
+| Nothing | Encrypted if the server can, without checking who answers |
+| `sslmode=verify-full` | Encrypted, and the server's certificate checked. Use it across a network you don't trust |
+| `sslmode=no-verify` | Encrypted, without checking who answers |
+| `sslmode=disable` | Not encrypted, with the warning |
+
+`require`, `prefer` and `verify-ca` do the same as `verify-full`, as node-postgres reads them. If your provider signs
+its own certificates, download its CA certificate and add `&sslrootcert=/path/to/ca.pem`.
+
+A database on your own machine, or behind a tunnel that ends there, is connected to as the string says, without a word.
+Sosie's own address has no TLS: it is on your machine.
 
 ## Clients
 
@@ -106,13 +134,20 @@ One connection upstream per client, read-only from its start, with:
 
 ## Query by what you saw
 
-Constants and parameters compared by equality (`=`, `<>`, `IN`, `= ANY`, `IS DISTINCT FROM`) are looked up in the
-domain of the column on the other side, through aliases, schemas and subqueries. A statement with nothing to turn back
-goes upstream exactly as the client wrote it.
+A fake in a query is turned back into its real value before the query runs, as a constant or a parameter. A statement
+with nothing to turn back goes upstream exactly as the client wrote it.
 
 ```sql
 SELECT o.id, o.total FROM orders o JOIN users u ON u.id = o.user_id WHERE u.email = 'van29@example.com';
 ```
+
+| Compared by | Example |
+| --- | --- |
+| Equality | `email = '…'`, `<>`, `IN (…)`, `= ANY(…)`, `IS DISTINCT FROM` |
+| Equality in another case | `lower(email) = '…'`, `upper(email) = '…'`, `lower(email) = lower('…')` |
+| `LIKE` and `ILIKE` with a whole fake | `email ILIKE '…'`, `full_name ILIKE '%…%'` |
+| A path into a JSON column | `profile->>'email' = '…'`, `lower(profile->>'email') = '…'` |
+| What a JSON column or a list holds | `profile @> '{"email": "…"}'`, `tags @> '{…}'`, `'…' = ANY(tags)` |
 
 ## What each result column becomes
 
@@ -120,11 +155,18 @@ SELECT o.id, o.total FROM orders o JOIN users u ON u.id = o.user_id WHERE u.emai
 | --- | --- |
 | A table's column, through `SELECT *`, aliases, joins, subqueries, CTEs and views | A fake by its field |
 | A view's column that selects a table's column unchanged | A fake in that column's domain |
-| `count(…)` over rows from tables | Unchanged: it holds no value from a row |
+| `count(…)` over rows from tables | Unchanged: it holds no value from a row. Also from a subquery, a CTE or every arm of a `UNION`, in a cast to a number or text, and in `coalesce(n, 0)` |
 | A constant the client wrote | Unchanged |
+| `jsonb_typeof(…)` and `json_typeof(…)` | Unchanged: `object`, `array`, `string` and the like |
 | A system catalog's column | Unchanged |
 | A path into a json column (`profile->'address'`, `profile #> '{work,0}'`, `profile->>'city'`) | The column's JSON from there: its word keys kept, its leaves the fakes they are in the whole column |
 | Anything else a query computes (`length(email)`, `max(id)`, `profile->$1`) | A fake by its type |
+
+**Counts that are fakes.** A count of rows that a value made tells that value, so it is faked: rows from
+`jsonb_array_elements`, `unnest`, `generate_series` or any other function that makes rows, from a recursive CTE, or kept
+by a `LIMIT` read from a row. So is every count in a statement that calls a function or an operator of your own, and
+what a query computes from a count (`count(*) * 2`, `round(count(*) / 7.0)`, `sum(n)`). Count first, and do the sum
+yourself.
 
 ## Errors
 
@@ -142,7 +184,11 @@ Detail and context are always dropped.
 ## Limits
 
 - Order and ranges follow the real values: `ORDER BY` sorts by them, and `>` or `BETWEEN` compare them.
-- `LIKE` and other partial matches filter the real values, so a piece of a fake finds nothing.
+- `LIKE` and other partial matches filter the real values, so a piece of a fake finds nothing; a whole one does.
+- A fake in a document that the query builds (`profile @> jsonb_build_object('email', '…')`) is used as written. Write
+  the document itself: `profile @> '{"email": "…"}'`.
+- After `SET search_path`, or a call of a function of your own, a path into a JSON column that passes is faked unless
+  the query names the table's schema (`public.users`): the same name may then mean another table.
 - A bare boolean condition (`WHERE active`) filters the real values, while the fakes may show flipped ones;
   `active = true` is turned back.
 - A value Sosie never showed is used as written, so it filters on the real value it happens to be.
