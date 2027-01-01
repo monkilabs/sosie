@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+Connections to MySQL and MongoDB on another machine are encrypted, and `references` holds in sources that learn their
+fields. Nothing in `sosie.yml` needs changing.
+
+- **Encrypted by default, MySQL and MongoDB too.** Sosie encrypts its connection to a server on another machine, as it
+  does for Postgres since 0.9.0. Before, it did so only if the connection string asked, and said nothing when it didn't.
+  Where the server has no TLS, Sosie connects without it, and warns at start. `ssl-mode=DISABLED` (MySQL) and `tls=false`
+  (MongoDB) turn it off; `ssl-mode=VERIFY_IDENTITY` and `tls=true` also check who answers.
+- MySQL: `ssl-mode=PREFERRED` encrypts where the server can, as MySQL means it. Before, it meant no encryption.
+- MySQL: the usual login to another machine works without anything in the connection string, where the server has TLS.
+  Before, it stopped with "this login needs TLS".
+- MongoDB: a server that takes only encrypted connections is connected to without `tls=true`.
+- **`references`** holds where Sosie learns the fields as values come: in MongoDB without a validator, and in an API
+  without an OpenAPI document. Before, a field that references an email, a phone number, a name, a city or the like showed
+  other fakes than that field, and a search by them found nothing. A value that Sosie has faked before gets a new fake in
+  the field that references.
+- MongoDB: an id kept as text fakes as the ObjectId it is, where `sosie.yml` says which field's it is:
+  `orders.buyer: users._id`.
+
 ## 0.9.1, 1 January 2027
 
 Postgres: read-only behind a connection pooler too, and fields that pass do so through a `UNION`. Nothing in `sosie.yml`

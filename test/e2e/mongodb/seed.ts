@@ -79,7 +79,7 @@ export async function seed(db: Db): Promise<void> {
   await db.collection('users').insertMany([...people, ...others] as never[])
   await db.createCollection('active_users', { viewOn: 'users', pipeline: [{ $match: { active: true } }, { $project: { email: 1, fullName: 1 } }] })
   await db.collection('orders').insertMany([
-    { userId: IDS.quill, status: 'paid', total: Decimal128.fromString('120.50'), note: 'leave the parcel with Quillon', placedAt: new Date('2025-04-01T10:00:00Z'), items: [{ sku: 'A-1', qty: new Int32(2) }] },
+    { userId: IDS.quill, status: 'paid', total: Decimal128.fromString('120.50'), note: 'leave the parcel with Quillon', placedAt: new Date('2025-04-01T10:00:00Z'), items: [{ sku: 'A-1', qty: new Int32(2) }], buyer: IDS.quill.toHexString() },
     { userId: IDS.quill, status: 'new', total: Decimal128.fromString('9.99'), note: 'ring twice', placedAt: new Date('2025-04-02T11:30:00Z'), items: [] },
     { userId: IDS.zephyrine, status: 'shipped', total: Decimal128.fromString('1500.00'), note: null, placedAt: new Date('2025-04-03T12:00:00Z'), items: [{ sku: 'B-7', qty: new Int32(1) }] },
     { userId: new ObjectId('64b7f0c2a1b2c3d4e5f60003'), status: 'paid', total: Decimal128.fromString('42.00'), note: 'gift', placedAt: new Date('2025-04-04T13:15:00Z'), items: [] },

@@ -1,4 +1,5 @@
-import { connect, isIPv4 } from 'node:net'
+import { connect } from 'node:net'
+import { remote } from '@sosie/core'
 import pg from 'pg'
 import { LocalSettings, settings } from './settings.js'
 
@@ -72,9 +73,6 @@ export function hostOf(upstream: URL): string {
   const named = upstream.searchParams.get('host') || decodeURIComponent(upstream.hostname)
   return named.replace(/^\[(.*)\]$/, '$1') || process.env.PGHOST || 'localhost'
 }
-
-/** Whether a host is another machine: what goes to this one, or through a socket, crosses no network. */
-export const remote = (host: string) => !(host.startsWith('/') || host.toLowerCase() === 'localhost' || host === '::1' || (isIPv4(host) && host.startsWith('127.')))
 
 /** What in a connection string says how pg encrypts. */
 const TLS_SETTINGS = ['sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert', 'sslnegotiation']

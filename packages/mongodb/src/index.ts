@@ -1,9 +1,10 @@
-import type { Connection, Schema, Source } from '@sosie/core'
+import { remote, unencrypted, type Connection, type Schema, type Source } from '@sosie/core'
 import type { Document } from 'bson'
+import type { MongoClient } from 'mongodb'
 import { startEndpoint } from './endpoint.js'
 import { aggregateTool, findTool } from './mcp.js'
 import { Catalog, readCollections } from './schema.js'
-import { connect, Upstream } from './upstream.js'
+import { connect, hostOf, inTheClear, reason, Upstream } from './upstream.js'
 
 /** MongoDB 6.0, wire version 17: the oldest Sosie reads. Older versions are past their end of life. */
 const MIN_WIRE_VERSION = 17
@@ -23,11 +24,17 @@ export const mongodb: Source = {
     const database = decodeURIComponent(upstream.pathname.slice(1))
     const label = `${decodeURIComponent(upstream.host)}/${database}`
     if (!database) throw new Error('Name the database in the connection string: mongodb://user:password@host:27017/database.')
-    const client = connect(upstream)
+    let client: MongoClient | undefined
+    /** Whether the connection is encrypted, because Sosie asked the server and not the connection string. */
+    let asked = false
     let catalog: Catalog
     let server: { version: string; minWireVersion: number; maxWireVersion: number }
     const warnings: string[] = []
     try {
+      const way = await connect(upstream)
+      client = way.client
+      asked = way.encrypted && way.asked
+      if (!way.encrypted && remote(hostOf(upstream))) warnings.push(way.asked ? unencrypted(hostOf(upstream)) : unencrypted(hostOf(upstream), inTheClear(upstream)))
       await client.connect()
       const db = client.db(database)
       const hello = await db.command({ hello: 1 })
@@ -44,12 +51,13 @@ export const mongodb: Source = {
         warnings.push("The login can change data. Sosie runs no command that writes, but a login with the read role is safer.")
       }
     } catch (error) {
-      await client.close().catch(() => {})
-      throw new Error(`Cannot connect to ${label}: ${(error as Error).message}`)
+      await client?.close().catch(() => {})
+      throw new Error(`Cannot connect to ${label}: ${reason(error, asked)}`)
     }
     const counts = [`${catalog.collections} ${catalog.collections === 1 ? 'collection' : 'collections'}`]
     if (catalog.views) counts.push(`${catalog.views} ${catalog.views === 1 ? 'view' : 'views'}`)
-    const up = new Upstream(client)
+    const opened = client
+    const up = new Upstream(opened)
     return {
       schema: catalog.schema,
       label,
@@ -79,7 +87,7 @@ export const mongodb: Source = {
       },
       async close() {
         await up.killOwned().catch(() => {})
-        await client.close().catch(() => {})
+        await opened.close().catch(() => {})
       },
     }
   },

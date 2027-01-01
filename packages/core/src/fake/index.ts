@@ -1,5 +1,5 @@
 import { base, en, Faker as FakerJs } from '@faker-js/faker'
-import { planner, type FieldPlan } from '../domains.js'
+import { planFor, planner, type FieldPlan } from '../domains.js'
 import type { Rules } from '../rules.js'
 import type { Store } from '../store.js'
 import type { Faker, Field, FieldType, Lookup, Pace, RequestScope, Schema, Value } from '../source.js'
@@ -415,7 +415,7 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
   }
 
   function* ofField(value: Value, field: Field, scope: RequestScope | undefined): Steps<Value> {
-    const plan = planOf(field)
+    const plan = planFor(planOf(field), value)
     if (plan.domain === null) {
       const shown = unechoed(value, field.type.kind, scope)
       if (shown !== undefined) return shown
@@ -468,7 +468,7 @@ export function createFaker({ schema, rules, store }: { schema: Schema; rules: R
           const reals = realsOf(fakeValue, undefined, how)
           return reals.length === 1 ? record(reals[0]!, fakeValue, how) : undefined
         }
-        const plan = planOf(near)
+        const plan = planFor(planOf(near), fakeValue)
         if (plan.domain === null) return undefined
         const type = near.type.kind === 'array' || near.type.kind === 'range' ? near.type.of : near.type
         switch (type.kind) {

@@ -1,9 +1,9 @@
-import type { Connection, Source } from '@sosie/core'
+import { remote, unencrypted, type Connection, type Source } from '@sosie/core'
 import { loadModule } from 'pgsql-parser'
 import { startEndpoint } from './endpoint.js'
 import { queryTool } from './mcp.js'
 import { readCatalog } from './schema.js'
-import { hostOf, reason, remote, Upstream } from './upstream.js'
+import { hostOf, reason, Upstream } from './upstream.js'
 
 /** The Postgres source: a local Postgres endpoint in front of a real database, read-only, every value faked. */
 export const postgres: Source = {
@@ -31,13 +31,8 @@ export const postgres: Source = {
       label,
       summary: counts.join(', '),
       warnings: [
-        // The one thing Sosie's fakes do not cover: the way from the database to Sosie, where every value is real.
         ...(!encrypted && remote(host)
-          ? [
-              `The connection to ${host} is not encrypted: whoever is on the network between can read the real values Sosie reads. ${
-                encrypt === false ? 'The database has no TLS: turn it on there, or connect through a tunnel.' : 'Encryption is turned off: take sslmode=disable out of the connection string, or of PGSSLMODE.'
-              }`,
-            ]
+          ? [encrypt === false ? unencrypted(host) : unencrypted(host, 'Encryption is turned off: take sslmode=disable out of the connection string, or of PGSSLMODE.')]
           : []),
         ...(catalog.admin
           ? ['The login is a superuser or can replicate. Sosie refuses the admin functions it knows, but a read-only login is safer.']

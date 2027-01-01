@@ -272,6 +272,17 @@ describe('an API without an OpenAPI document', () => {
     await fresh.close()
   })
 
+  it('gives two fields it learns one fake where sosie.yml says that they hold the same values', async () => {
+    for (const first of ['/visits', '/users/1']) {
+      const fresh = await startRest(api, { rules: 'references:\n  visit.who: user.email\n' })
+      await fresh.get(first)
+      const [visit] = (await fresh.get('/visits')).body
+      expect(visit.who).toMatch(/@example\.(com|net|org)$/)
+      expect((await fresh.get('/users/1')).body.email).toBe(visit.who)
+      await fresh.close()
+    }
+  })
+
   it('sends a value compared with a field that passes as written, so no other field’s real value comes back in it', async () => {
     const lenient = await startRest(api, { rules: 'pass:\n  - report.country\n  - report.note\n' })
     const [quill] = (await lenient.get('/users')).body.data

@@ -1,10 +1,9 @@
-import type { Connection, Source } from '@sosie/core'
-import mysql2 from 'mysql2/promise'
+import { remote, unencrypted, type Connection, type Source } from '@sosie/core'
 import { startEndpoint } from './endpoint.js'
 import { loadParser } from './guard.js'
 import { queryTool } from './mcp.js'
 import { readCatalog, type Catalog } from './schema.js'
-import { config, reason } from './upstream.js'
+import { first, hostOf, reason, turnedOff } from './upstream.js'
 
 /** The MySQL source: a local MySQL endpoint in front of a real database, read-only, every value faked. */
 export const mysql: Source = {
@@ -17,25 +16,25 @@ export const mysql: Source = {
     await loadParser()
     const database = decodeURIComponent(upstream.pathname.slice(1))
     const host = decodeURIComponent(upstream.hostname) || 'localhost'
+    const server = hostOf(upstream)
     const label = `${host}:${upstream.port || 3306}/${database}`
     if (!database) throw new Error('Name the database in the connection string: mysql://user:password@host:3306/database.')
-    let catalog: Catalog
-    let version: string
+    let connected
     try {
-      const connection = await mysql2.createConnection({ ...config(upstream), multipleStatements: false })
-      try {
+      connected = await first(upstream, async (connection): Promise<{ catalog: Catalog; version: string }> => {
         const [rows] = await connection.query('SELECT VERSION() AS version')
-        version = String((rows as { version: string }[])[0]?.version ?? '')
+        const version = String((rows as { version: string }[])[0]?.version ?? '')
         if (/mariadb/i.test(version)) throw new Error(`it is MariaDB ${version}; Sosie reads MySQL 8.0 and later for now`)
         if (Number(version.split('.')[0]) < 8) throw new Error(`it is MySQL ${version}; Sosie reads MySQL 8.0 and later`)
         await connection.query('SET SESSION transaction_read_only = ON')
-        catalog = await readCatalog(async (sql) => (await connection.query(sql))[0] as never, database)
-      } finally {
-        await connection.end().catch(() => {})
-      }
+        return { catalog: await readCatalog(async (sql) => (await connection.query(sql))[0] as never, database), version }
+      })
     } catch (error) {
-      throw new Error(`Cannot connect to ${label}: ${reason(error)}`)
+      throw new Error(`Cannot connect to ${label}: ${reason(error, upstream)}`)
     }
+    const { result, encrypted, encrypt } = connected
+    const { catalog, version } = result
+    const off = turnedOff(upstream)
     const counts = [`${catalog.tables} ${catalog.tables === 1 ? 'table' : 'tables'}`]
     if (catalog.views) counts.push(`${catalog.views} ${catalog.views === 1 ? 'view' : 'views'}`)
     return {
@@ -43,6 +42,9 @@ export const mysql: Source = {
       label,
       summary: counts.join(', '),
       warnings: [
+        ...(!encrypted && remote(server)
+          ? [off ? unencrypted(server, `Encryption is turned off: take ${off} out of the connection string.`) : unencrypted(server)]
+          : []),
         ...(catalog.admin
           ? ['The login is an administrator, or may read files (FILE). Sosie refuses what it knows of that, but a read-only login is safer.']
           : []),
@@ -60,6 +62,7 @@ export const mysql: Source = {
           faker,
           maxRows: options.maxRows,
           statementTimeout: options.statementTimeout,
+          encrypt,
           serverVersion: version,
           log: (line) => process.stderr.write(`  ! ${line}\n`),
         }),

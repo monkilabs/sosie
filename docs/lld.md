@@ -584,7 +584,11 @@ A domain is the set of real values that share fakes. For a field:
 3. It shares another field's values (`references`, the source's or `sosie.yml`'s): that field's domain, so
    `orders.user_id` fakes like `users.id`, and a view's `email` like its
    table's. Its fakes are drawn for the key's type, so a key of two characters
-   stays two characters wherever it appears.
+   stays two characters wherever it appears. A source that learns its fields may
+   not have met that field yet: its domain is then worked out from its id, by
+   these same rules, so the two fake alike whichever is met first. Of two such
+   fields, either may hold as text what the other holds as an ObjectId: 24 hex
+   digits there fake in `objectid`.
 4. Its format is personal (email, phone, first name, last name, full name,
    street, city, postal code): the format's domain, so one person's email is
    the same fake in every field, and in every source.
@@ -1182,11 +1186,17 @@ upstream as the client wrote it.
 ## MySQL source
 
 For MySQL 8.0 and later; 8.4 LTS and 9 are tested. MariaDB is refused at start-up, for now. Its `upstream` is
-`mysql://user:password@host:3306/database`, its database named; `?ssl-mode=REQUIRED`, `VERIFY_CA` or
-`VERIFY_IDENTITY` makes the session upstream use TLS: encrypted only; with a certificate this machine trusts; or with one
-that also names the server, which takes the server's name in the string and not its address. Without TLS, `caching_sha2_password` may need the server's public
-key, which somebody between could replace by their own to read the password: Sosie asks for it from a server on this
-machine only, or with `?allowPublicKeyRetrieval=true`, and else says how to connect.
+`mysql://user:password@host:3306/database`, its database named.
+
+**TLS.** mysql2 connects without it unless told to. To another machine, where the connection string says nothing of it
+or says `ssl-mode=PREFERRED`, the first connection asks for TLS without checking the certificate, as the `mysql` client
+does: MySQL makes its own when it is set up, which no machine trusts. Only where the server's greeting says that it has no
+TLS does it connect without, with a warning at start, and the sessions after it do as the first one did, as Postgres's
+do. `REQUIRED`, `VERIFY_CA` and `VERIFY_IDENTITY` make every session use it: encrypted only; with a certificate this
+machine trusts; or with one that also names the server, which takes the server's name in the string and not its address.
+Without TLS, `caching_sha2_password` may need the server's public key, which somebody between could replace by their own
+to read the password: Sosie asks for it from a server on this machine only, or with `?allowPublicKeyRetrieval=true`, and
+else says how to connect.
 
 ### Endpoint
 
@@ -1377,6 +1387,13 @@ For MongoDB 6.0 and later (wire version 17); 6.0, 7.0 and 8.0 are tested. Its `u
 `mongodb://user:password@host:27017/database` or `mongodb+srv://…`, its database named; the driver takes every option
 the string gives (TLS, `authSource`, `replicaSet`, `readPreference`). A string of several hosts does not read as a URL:
 Sosie asks for one host and the `replicaSet` option, from which the driver finds the others.
+
+**TLS.** The driver connects without it unless the string asks, as `mongodb+srv://` does by itself. MongoDB has no way to
+say that a server has none: one with TLS answers a handshake, and one without closes the connection on it. So to another
+machine, where the string says nothing of it, Sosie tries one handshake before it starts the driver, and then has it use
+TLS, without checking the certificate, or connects without, with a warning at start. Any other answer is an error that
+names `tls=false`: going on in the clear would be for anyone between to choose. The one client serves every session, so
+none goes in the clear later. A server that is not up yet is waited for, as the driver waits.
 
 ### Endpoint
 
@@ -2147,7 +2164,7 @@ source learns. Format domains make a person's email the same fake from the datab
   fails the run.
 - **Postgres's TLS.** `test/e2e/tls.test.ts` puts a relay in front of the test database, on an address that is not this
   machine's loopback, which takes TLS, says that it has none, or answers with neither: each session's way upstream,
-  the warning, and each error are checked.
+  the warning, and each error are checked. MySQL's and MongoDB's own `tls.test.ts` do the same.
 - **Consistency.** Joins through faked keys match; views and their tables
   agree; lookups by a fake in literals, parameters, `IN` lists and arrays find
   their rows; the same fakes come back in the next session.

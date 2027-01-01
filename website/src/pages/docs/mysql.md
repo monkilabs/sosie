@@ -39,15 +39,36 @@ The address takes any user and no password, and listens on `127.0.0.1` and `::1`
 mysql --protocol=tcp -h 127.0.0.1 -P 7674 app
 ```
 
-`?ssl-mode=REQUIRED` (or `VERIFY_CA`, `VERIFY_IDENTITY`) on the connection string makes the connection upstream use TLS.
-`REQUIRED` encrypts without checking the server's certificate, and without `ssl-mode` there is no TLS at all, unlike
-the `mysql` client's own default: for a server across a network, use `VERIFY_IDENTITY`,
-with the server's name and not its IP address: it compares the name with the certificate's.
-Without TLS, MySQL's usual login works to a server on your machine only. `?allowPublicKeyRetrieval=true` allows it to
-another one: somebody on the network between could then read the password. A container's name is another server too.
-Sosie's own address speaks no TLS: it is on your machine.
-
 MySQL 8.4 and 9 are tested; 8.0 is read. MariaDB is not, yet.
+
+## Encryption
+
+Sosie encrypts its connection to a server on another machine, whether the connection string asks for it or not, as the
+`mysql` client does. A container's name is another machine too. Where the server has no TLS, Sosie connects without, and
+warns at start:
+
+```
+  ! app: The connection to db.internal is not encrypted: whoever is on the network between can read the real values
+    Sosie reads. The database has no TLS: turn it on there, or connect through a tunnel.
+```
+
+What the connection string says about it wins:
+
+| In the connection string | The connection |
+| --- | --- |
+| Nothing, or `ssl-mode=PREFERRED` | Encrypted if the server can, without checking who answers |
+| `ssl-mode=VERIFY_IDENTITY` | Encrypted, and the server's certificate checked, with the name on it. Use it across a network you don't trust, with the server's name and not its IP address |
+| `ssl-mode=VERIFY_CA`, or `ssl=true` | Encrypted, with any certificate this machine trusts |
+| `ssl-mode=REQUIRED` | Encrypted or not at all, without checking who answers |
+| `ssl-mode=DISABLED`, or `ssl=false` | Not encrypted, with the warning |
+
+Without the check, somebody on the network between could answer as the server, and read the password and the data.
+
+MySQL's usual login needs TLS to another machine. Where there is none, `?allowPublicKeyRetrieval=true` logs in all the
+same: somebody between could then read the password.
+
+A server on your own machine, or behind a tunnel that ends there, is connected to without TLS unless the string asks for
+it. Sosie's own address speaks no TLS: it is on your machine.
 
 ## A read-only login
 

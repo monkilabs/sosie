@@ -40,6 +40,29 @@ host and its `replicaSet` option: the driver finds the other members from it.
 
 MongoDB 6.0, 7.0 and 8.0 are tested; anything older is refused at start-up.
 
+## Encryption
+
+Sosie encrypts its connection to a server on another machine, whether the connection string asks for it or not. Where
+the server has no TLS, it connects without, and warns at start:
+
+```
+  ! app: The connection to db.internal is not encrypted: whoever is on the network between can read the real values
+    Sosie reads. The database has no TLS: turn it on there, or connect through a tunnel.
+```
+
+What the connection string says about it wins:
+
+| In the connection string | The connection |
+| --- | --- |
+| Nothing | Encrypted if the server can, without checking who answers |
+| `tls=true`, or `mongodb+srv://` | Encrypted, and the server's certificate checked. Use it across a network you don't trust |
+| `tls=false` | Not encrypted, with the warning |
+
+If the server's certificate is signed by a CA of your own, add `&tlsCAFile=/path/to/ca.pem` to `tls=true`. If the server
+wants a certificate of yours, add `tls=true&tlsCertificateKeyFile=/path/to/client.pem`.
+
+A server on your own machine, or behind a tunnel that ends there, is connected to as the string says, without a word.
+
 ## A read-only login
 
 Sosie runs no command that writes, but a login that cannot write is safer. Sosie warns when its login can change data
@@ -129,7 +152,8 @@ stage.
 Each value keeps its BSON type: an `Int32` stays an `Int32`, and a `Long`, a `Double`, a `Decimal128`, a date, an
 ObjectId, a UUID and binary data their own. Sosie learns each field as documents come, and from a collection's
 `$jsonSchema` validator: `describe` lists them, and `sosie.yml` names them as `collection.path`
-(`users.address.city`).
+(`users.address.city`). An id that your app keeps as text fakes as the ObjectId it is once
+[`references`](../configuration/#references) says whose it is: `orders.buyer: users._id`.
 
 ## Errors
 
