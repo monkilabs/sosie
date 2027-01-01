@@ -33,6 +33,8 @@ export interface SessionContext {
   faker: Faker
   maxRows: number
   statementTimeout: number
+  /** How the first connection settled it: each session encrypts as that one did. */
+  encrypt: boolean
   /** The upstream's version, which the greeting gives clients before the session upstream opens. */
   serverVersion: string
   /** A line for the terminal running Sosie, which may name the real host. */
@@ -120,7 +122,7 @@ export class Session {
         if (await this.#command(packet.payload)) break
       }
     } catch (error) {
-      this.ctx.log(`Upstream session ended: ${reason(error)}`)
+      this.ctx.log(`Upstream session ended: ${reason(error, this.ctx.upstream)}`)
       this.#write(err(2013, 'HY000', 'The upstream session ended.'))
     } finally {
       await this.#up?.end().catch(() => {})
@@ -143,9 +145,9 @@ export class Session {
     }
     this.#multi = (hello.capabilities & CLIENT.MULTI_STATEMENTS) !== 0
     try {
-      this.#up = await Upstream.open(this.ctx.upstream, this.#limits)
+      this.#up = await Upstream.open(this.ctx.upstream, { ...this.#limits, encrypt: this.ctx.encrypt })
     } catch (error) {
-      this.ctx.log(`Cannot open an upstream session: ${reason(error)}`)
+      this.ctx.log(`Cannot open an upstream session: ${reason(error, this.ctx.upstream)}`)
       this.#write(err(2003, 'HY000', UNREACHABLE))
       return false
     }
@@ -239,7 +241,7 @@ export class Session {
    */
   async #reset(): Promise<void> {
     await this.#up?.end().catch(() => {})
-    this.#up = await Upstream.open(this.ctx.upstream, this.#limits)
+    this.#up = await Upstream.open(this.ctx.upstream, { ...this.#limits, encrypt: this.ctx.encrypt })
     this.#status = STATUS.AUTOCOMMIT
     this.#notes = []
     this.#last = undefined

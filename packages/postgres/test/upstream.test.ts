@@ -1,5 +1,6 @@
+import { remote } from '@sosie/core'
 import { describe, expect, it } from 'vitest'
-import { config, hostOf, reason, remote } from '../src/upstream.js'
+import { config, hostOf, reason } from '../src/upstream.js'
 
 describe('the upstream session', () => {
   it('is read-only from its start-up, and the connection string cannot undo it', () => {

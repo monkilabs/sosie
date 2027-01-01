@@ -1,15 +1,80 @@
-import type { RequestScope } from '@sosie/core'
+import { isIP } from 'node:net'
+import { connect as handshake, type TLSSocket } from 'node:tls'
+import { setTimeout as wait } from 'node:timers/promises'
+import { remote, type RequestScope } from '@sosie/core'
 import { Long, type Document } from 'bson'
-import { MongoClient, MongoServerError, type ClientSession } from 'mongodb'
+import { MongoClient, MongoNetworkError, MongoServerError, MongoServerSelectionError, type ClientSession, type MongoClientOptions } from 'mongodb'
 import { READ } from './protocol.js'
 import type { Shape } from './shape.js'
 
+/** How long Sosie waits for a server, as one just started is not there yet, and for its answer to one handshake. */
+const PATIENCE = 10_000
+const ANSWER = 5_000
+
+/** The server a connection string names. An IPv6 address stands in brackets in a URL, and nowhere else. */
+export const hostOf = (upstream: URL): string => decodeURIComponent(upstream.hostname).replace(/^\[(.*)\]$/, '$1')
+
+/** What of the connection string's own options is so named. The driver reads their names in any case. */
+const option = (upstream: URL, name: RegExp): string | undefined => [...upstream.searchParams.keys()].find((key) => name.test(key))
+
 /**
- * The driver's options from the connection string, the password never in an argument; reads where the string says.
- * Its heartbeats poll, so no hello is held open on each server: Sosie learns of a failover within the heartbeat.
+ * The client, by the driver's options from the connection string, the password never in an argument; reads where the
+ * string says. Its heartbeats poll, so no hello is held open on each server: Sosie learns of a failover within the
+ * heartbeat.
+ *
+ * The driver sends everything in the clear unless the string asks for TLS, as mongodb+srv:// does by itself. So to
+ * another machine, where the string says nothing of it, Sosie asks the server first, and encrypts where it can. It does
+ * not check the certificate, which the server's owner may have signed: tls=true asks for the check. The client is one for
+ * every session, so none goes in the clear later.
  */
-export function connect(upstream: URL): MongoClient {
-  return new MongoClient(upstream.href, { appName: 'sosie', serverSelectionTimeoutMS: 10_000, connectTimeoutMS: 10_000, serverMonitoringMode: 'poll' })
+export async function connect(upstream: URL): Promise<{ client: MongoClient; encrypted: boolean; asked: boolean }> {
+  const open = (encrypt?: MongoClientOptions) =>
+    new MongoClient(upstream.href, { appName: 'sosie', serverSelectionTimeoutMS: PATIENCE, connectTimeoutMS: 10_000, serverMonitoringMode: 'poll', ...encrypt })
+  const client = open()
+  // Through a proxy, the server is not Sosie's to ask.
+  if (client.options.tls || option(upstream, /^(tls|ssl|proxyHost$)/i) || !remote(hostOf(upstream))) return { client, encrypted: !!client.options.tls, asked: false }
+  if (!(await takesTls(hostOf(upstream), Number(upstream.port || 27017)))) return { client, encrypted: false, asked: true }
+  return { client: open({ tls: true, tlsAllowInvalidCertificates: true, tlsAllowInvalidHostnames: true }), encrypted: true, asked: true }
+}
+
+/**
+ * Whether a server takes TLS. MongoDB has no word for it, as Postgres and MySQL do: a server with TLS answers the
+ * handshake, and one without closes the connection on it. Any other answer is an error: going on in the clear would be
+ * for anyone between to choose.
+ */
+async function takesTls(host: string, port: number): Promise<boolean> {
+  for (const until = Date.now() + PATIENCE; ; await wait(500)) {
+    let socket: TLSSocket | undefined
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        socket = handshake({ host, port, rejectUnauthorized: false, ...(!isIP(host) && { servername: host }) }, () => resolve(true))
+        socket.setTimeout(ANSWER, () => reject(new Error(`no answer within ${ANSWER / 1000} seconds`)))
+        socket.on('error', (error: NodeJS.ErrnoException) => (/^(ECONNRESET|EPIPE)$/.test(error.code ?? '') ? resolve(false) : reject(error)))
+      })
+    } catch (error) {
+      const { code = '', message, reason: why = message || code } = error as NodeJS.ErrnoException & { reason?: string }
+      const absent = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN)$/.test(code)
+      if (absent && Date.now() < until) continue
+      throw absent || /^E(HOST|NET)UNREACH$/.test(code) ? new Error(why) : new Error(`${why}, as Sosie asked for an encrypted connection. If the server has no TLS, tls=false connects without it`)
+    } finally {
+      socket?.destroy()
+    }
+  }
+}
+
+/** What to do about a connection that is not encrypted, where it is the connection string that leaves it so. */
+export function inTheClear(upstream: URL): string {
+  const off = option(upstream, /^(tls|ssl)$/i)
+  return off ? `Encryption is turned off: take ${off}=false out of the connection string.` : 'Add tls=true to the connection string.'
+}
+
+/** Why a connection failed, with what to change where it is the encryption Sosie asked for that failed. */
+export function reason(error: unknown, encrypted: boolean): string {
+  const { message } = error as Error
+  const lost = (error instanceof MongoServerSelectionError || error instanceof MongoNetworkError) && /ECONNRESET|closed|disconnected|SSL|TLS/i.test(message)
+  return encrypted && lost
+    ? `${message}, as Sosie asked for an encrypted connection. The server may want a certificate of the client's (tlsCertificateKeyFile=); tls=false connects without encryption, if the server takes that`
+    : message
 }
 
 /** Fields a client sends that are the session's or the cluster's, set upstream by Sosie's own driver instead. */

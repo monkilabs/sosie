@@ -189,6 +189,7 @@ export async function startApi({ withOpenapi = false, elsewhere = 'http://203.0.
     if (path === '/jones/profile') return json(200, { plan: 'team' })
     // A collection named in kebab case, and a link to it.
     if (path === '/line-items') return json(200, [{ id: 1, sku: 'AB-1' }])
+    if (path === '/visits') return json(200, [{ id: 1, who: 'quill.vantablack@canary-mail.test' }])
     if (path === '/item-links') return json(200, { items: `${origin}/v1/users/1/line-items` })
     // A path that redirects within the API, to a record of another kind.
     if (path === '/products/featured') {

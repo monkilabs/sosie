@@ -2,8 +2,9 @@
 
 ## 1.0.0, 2 January 2027
 
-Sosie is stable: what you set up with 1.0 keeps working in every 1.x. Nothing in `sosie.yml` needs changing, and the code
-is 0.9.1's.
+Sosie is stable: what you set up with 1.0 keeps working in every 1.x. Since 0.9.1, connections to MySQL and MongoDB on
+another machine are encrypted too, and `references` holds in sources that learn their fields. Nothing in `sosie.yml`
+needs changing.
 
 **What 1.0 promises.** Only a 2.0 may break these:
 
@@ -20,6 +21,23 @@ is 0.9.1's.
 - **The words Sosie prints**, and the MCP server's tools, which an agent reads anew in each session.
 - **What gets through.** When a real value or a write could slip past Sosie, the fix may fake or refuse what passed
   before, in any release.
+
+**What changed since 0.9.1:**
+
+- **Encrypted by default, MySQL and MongoDB too.** Sosie encrypts its connection to a server on another machine, as it
+  does for Postgres since 0.9.0. Before, it did so only if the connection string asked, and said nothing when it didn't.
+  Where the server has no TLS, Sosie connects without it, and warns at start. `ssl-mode=DISABLED` (MySQL) and `tls=false`
+  (MongoDB) turn it off; `ssl-mode=VERIFY_IDENTITY` and `tls=true` also check who answers.
+- MySQL: `ssl-mode=PREFERRED` encrypts where the server can, as MySQL means it. Before, it meant no encryption.
+- MySQL: the usual login to another machine works without anything in the connection string, where the server has TLS.
+  Before, it stopped with "this login needs TLS".
+- MongoDB: a server that takes only encrypted connections is connected to without `tls=true`.
+- **`references`** holds where Sosie learns the fields as values come: in MongoDB without a validator, and in an API
+  without an OpenAPI document. Before, a field that references an email, a phone number, a name, a city or the like showed
+  other fakes than that field, and a search by them found nothing. A value that Sosie has faked before gets a new fake in
+  the field that references.
+- MongoDB: an id kept as text fakes as the ObjectId it is, where `sosie.yml` says which field's it is:
+  `orders.buyer: users._id`.
 
 ## 0.9.1, 1 January 2027
 

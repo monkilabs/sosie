@@ -16,6 +16,7 @@ const { workspaces, engines } = manifest('.') as { workspaces: string[]; engines
  * npm run release, with an npm of the test's own on PATH that publishes nothing: it writes down each call, and fails
  * the check or a package's publish as told. `published` are the packages on npm at this version already. A package it
  * publishes, npm view serves after `lag` more asks, as npm takes minutes to serve a version it took; or never.
+ * `archive` is a package whose archive npm pack finds only after `lag` asks, or never, though npm view lists it.
  * `taken` is a package npm took in an earlier run and does not serve yet: its publish is refused with npm's 409.
  */
 function release({
@@ -25,11 +26,24 @@ function release({
   published = [],
   failPublish = '',
   lag = 0,
+  archive,
   taken = '',
-}: { node?: string; checked?: boolean; failCheck?: boolean; published?: string[]; failPublish?: string; lag?: number | 'never'; taken?: string } = {}) {
+}: {
+  node?: string
+  checked?: boolean
+  failCheck?: boolean
+  published?: string[]
+  failPublish?: string
+  lag?: number | 'never'
+  archive?: { of: string; lag: number | 'never' }
+  taken?: string
+} = {}) {
   const bin = mkdtempSync(join(tmpdir(), 'sosie-npm-'))
   const log = join(bin, 'calls')
-  // Each package by its folder's name, which is its name's after @sosie/: what npm view counts down before serving it.
+  // Each package by its folder's name, which is its name's after @sosie/: what npm view counts down before serving it,
+  // and npm pack before it finds the archive.
+  for (const name of published) writeFileSync(join(bin, `left-${name.split('/')[1]}`), '0')
+  if (archive) writeFileSync(join(bin, `archive-${archive.of.split('/')[1]}`), String(archive.lag))
   writeFileSync(
     join(bin, 'npm'),
     `#!/bin/sh
@@ -38,13 +52,21 @@ case "$1" in
   run) [ "${failCheck ? 1 : 0}" = 0 ] ;;
   view)
     name="\${2%@*}"
-    for p in ${published.join(' ')}; do [ "$name" = "$p" ] && echo "\${2##*@}"; done
     left="${bin}/left-\${name##*/}"
     if [ -f "$left" ]; then
       n=$(cat "$left")
       if [ "$n" = 0 ]; then echo "\${2##*@}"; elif [ "$n" != never ]; then echo $((n - 1)) > "$left"; fi
     fi
     true ;;
+  pack)
+    name="\${2%@*}"
+    left="${bin}/archive-\${name##*/}"
+    n=$(cat "$left" 2>/dev/null || echo 0)
+    if [ "$n" != 0 ]; then
+      [ "$n" = never ] || echo $((n - 1)) > "$left"
+      echo 'npm error code E404' >&2
+      exit 1
+    fi ;;
   publish)
     [ "$3" != "${failPublish}" ] || exit 1
     echo "${lag}" > "${bin}/left-\${3##*/}"
@@ -115,6 +137,16 @@ esac
 }
 
 const version = (manifest('packages/cli') as { version: string }).version
+/**
+ * What the script asks npm to learn whether it serves a package: the version, then the archive. From the registry, not
+ * npm's cache, where the publish left the archive, and at any age, whatever the terminal's own npm settings say.
+ */
+const lists = (dir: string) => `view ${manifest(dir).name}@${version} version`
+const downloads = (dir: string) => `pack ${manifest(dir).name}@${version} --dry-run --prefer-online --min-release-age=0`
+const serves = (dir: string) => [lists(dir), downloads(dir)]
+const publishes = (dir: string) => `publish --workspace ${dir}`
+/** Every package but the CLI, which comes last. */
+const others = workspaces.slice(0, -1)
 const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
 
 describe('npm run release', () => {
@@ -135,14 +167,18 @@ describe('npm run release', () => {
   it('publishes one package at a time, in the workspaces’ order, passing over one on npm already', () => {
     const result = release({ published: ['@sosie/core'] })
     expect(result.status).toBe(0)
-    const versions = workspaces.map((dir) => manifest(dir) as { name: string; version: string })
+    const sources = others.filter((dir) => dir !== 'packages/core')
     expect(result.calls).toEqual([
       'run check',
-      ...versions.flatMap(({ name, version }, i) => [`view ${name}@${version} version`, ...(name === '@sosie/core' ? [] : [`publish --workspace ${workspaces[i]}`])]),
-      // Then whether npm serves each it published.
-      ...versions.filter(({ name }) => name !== '@sosie/core').map(({ name, version }) => `view ${name}@${version} version`),
+      ...serves('packages/core'),
+      ...sources.flatMap((dir) => [lists(dir), publishes(dir)]),
+      // The CLI once npm serves each of them, then whether npm serves the CLI.
+      lists('packages/cli'),
+      ...sources.flatMap(serves),
+      publishes('packages/cli'),
+      ...serves('packages/cli'),
     ])
-    expect(result.stdout).toContain(`  ✓ @sosie/core@${versions[0]!.version} is on npm already\n`)
+    expect(result.stdout).toContain(`  ✓ @sosie/core@${version} is on npm already\n`)
     expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
   })
 
@@ -155,6 +191,39 @@ describe('npm run release', () => {
     expect(result.calls.filter((c) => c === cli)).toHaveLength(1 + 4)
     expect(result.stdout).toContain(`  … waiting for npm to serve @sosie/core@${version}\n`)
     expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  // As 0.9.1's core: its archive answered 404 for four minutes after npm view listed the version, and npm install with it.
+  it('waits for a package’s archive too, which npm can serve minutes after it lists the version', () => {
+    const result = release({ checked: true, archive: { of: 'packages/core', lag: 3 } })
+    expect(result.status).toBe(0)
+    expect(result.calls.filter((c) => c === downloads('packages/core'))).toHaveLength(4)
+    expect(result.stdout).toContain(`  … waiting for npm to serve @sosie/core@${version}\n`)
+    expect(result.stdout).toMatch(new RegExp(`  ✓ npm serves every package at ${version.replaceAll('.', '\\.')}\\n$`))
+  })
+
+  it('stops when an archive does not come in time, though npm lists the version, and leaves the CLI unpublished', () => {
+    const result = release({ checked: true, archive: { of: 'packages/core', lag: 'never' } })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(new RegExp(`  ✗ npm does not serve @sosie/core@${version.replaceAll('.', '\\.')} yet, after \\d+ s of waiting\\.`))
+    expect(result.stdout).not.toContain('npm serves every package')
+    expect(result.calls.filter((c) => c.startsWith('publish'))).toEqual(others.map(publishes))
+  })
+
+  // npx @sosie/cli takes the latest version, which the CLI's publish moves.
+  it('publishes the CLI only once npm serves every package it depends on', () => {
+    const { calls } = release({ checked: true, lag: 2, archive: { of: 'packages/postgres', lag: 3 } })
+    const before = calls.slice(0, calls.indexOf(publishes('packages/cli')))
+    // Each listed at the third ask after its publish, and its archive there at the first, or at the fourth.
+    for (const dir of others) expect(before.filter((c) => c === downloads(dir)), dir).toHaveLength(dir === 'packages/postgres' ? 4 : 1)
+    expect(calls.slice(before.length)).toEqual([publishes('packages/cli'), lists('packages/cli'), lists('packages/cli'), ...serves('packages/cli')])
+  })
+
+  it('waits, in a re-run, for the archive of a package npm lists already', () => {
+    const result = release({ checked: true, published: ['@sosie/core'], taken: 'packages/core', archive: { of: 'packages/core', lag: 2 } })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain(`  ✓ @sosie/core@${version} is on npm already: npm took it before, and does not serve it yet\n`)
+    expect(result.calls.filter((c) => c === downloads('packages/core'))).toHaveLength(3)
   })
 
   // As 0.6.1's re-run found @sosie/mongodb, minutes after the run before published it.
@@ -184,8 +253,13 @@ describe('npm run release', () => {
   it('runs no check with --checked, as CI does after every other job passed on the commit, and says to re-run the job', () => {
     const passed = release({ checked: true })
     expect(passed.status).toBe(0)
-    const view = (dir: string) => `view ${manifest(dir).name}@${manifest(dir).version} version`
-    expect(passed.calls).toEqual([...workspaces.flatMap((dir) => [view(dir), `publish --workspace ${dir}`]), ...workspaces.map(view)])
+    expect(passed.calls).toEqual([
+      ...others.flatMap((dir) => [lists(dir), publishes(dir)]),
+      lists('packages/cli'),
+      ...others.flatMap(serves),
+      publishes('packages/cli'),
+      ...serves('packages/cli'),
+    ])
     const stopped = release({ checked: true, failPublish: 'packages/mysql' })
     expect(stopped.status).toBe(1)
     expect(stopped.stderr).toContain('was not published, nor those after it. Re-running the job publishes the rest.')

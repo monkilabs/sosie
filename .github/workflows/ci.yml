@@ -102,8 +102,9 @@ jobs:
     needs: [test, plugin]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Up to 10 of them waiting for npm to serve what it published.
-    timeout-minutes: 30
+    # Up to 30 of them waiting: 10 for npm to serve what the CLI needs, 10 for it to serve the CLI, and 10 for the MCP
+    # Registry to take the version.
+    timeout-minutes: 40
     # One release at a time: a push that lands during one waits for it, and then finds the version tagged.
     concurrency:
       group: release
