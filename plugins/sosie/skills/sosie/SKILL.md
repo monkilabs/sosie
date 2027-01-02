@@ -67,8 +67,9 @@ This is how Sosie works, not a bug, and not a reason to work around it.
   not computed from the fakes you saw. `count(…)` passes: on Postgres also from a subquery or a CTE, in a cast, and in
   `coalesce(n, 0)`; on MySQL and SQL Server only as a column of its own. A count of rows that a value made is a fake
   (`jsonb_array_elements`, `unnest`, `generate_series`, a recursive CTE), and so is what you compute from a count.
-- **No rows may mean hidden rows.** A Postgres table can hide rows from Sosie's login by row level security. The answer
-  then has a notice, and `describe` a `note` on the table. Tell the developer; don't report the table as empty.
+- **No rows may mean hidden rows.** A Postgres or SQL Server table can hide rows from Sosie's login by row-level
+  security. The answer then has a notice or a note, and `describe` a `note` on the table. Tell the developer; don't
+  report the table as empty.
 - **JSON that a query builds is computed too.** An `id` inside `json_agg(…)`, `json_build_object(…)` or `to_json(…)` is not
   the fake that the column `id` shows: it points at another row, and looking it up finds somebody else. Select the columns
   themselves, with a join, and put them together yourself.
