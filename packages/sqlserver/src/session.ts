@@ -79,6 +79,8 @@ export class Session {
   #rpc = false
   readonly #prepared = new Map<number, Prepared>()
   #columns: Column[] = []
+  /** What this client has been told of row-level security. */
+  readonly #told = new Set<string>()
 
   constructor(
     private readonly socket: Socket,
@@ -303,7 +305,7 @@ export class Session {
 
   async #rpcRequest(payload: Buffer, prefix: Buffer[]): Promise<void> {
     const rpc = readRpc(payload, headersEnd(payload))
-    const request: Request = { analyses: [], sent: [], handles: [] }
+    const request: Request = { analyses: [], sent: [], handles: [], preparing: new Set() }
     const preparing = new Map<number, Prepared>()
     for (const [i, call] of rpc.calls.entries()) {
       if (call.params.some((p) => p.status & PARAM.ENCRYPTED)) {
@@ -319,6 +321,7 @@ export class Session {
       request.analyses.push(handled.analysis)
       request.sent.push(handled.sent)
       request.handles.push(handled.handles)
+      if (procOf(call) === PROC.PREPARE) request.preparing!.add(i)
       if (handled.prepared) preparing.set(i, handled.prepared)
     }
     const rewritten = await this.#send(PACKET.RPC, writeRpc(rpc), request, prefix)
@@ -466,7 +469,7 @@ export class Session {
       this.#error(prefix, 50000, `Sosie stopped the statement at its time limit, ${this.ctx.statementTimeout} ms. Narrow the query, or raise timeout in sosie.yml.`)
       return undefined
     }
-    const rewritten = rewriteReply(reply.payload, request, { catalog: this.ctx.catalog, faker: this.ctx.faker, maxRows: this.ctx.maxRows, database: this.#database }, this.#columns)
+    const rewritten = rewriteReply(reply.payload, request, { catalog: this.ctx.catalog, faker: this.ctx.faker, maxRows: this.ctx.maxRows, database: this.#database, told: this.#told }, this.#columns)
     this.#columns = rewritten.columns
     if (rewritten.database !== undefined) this.#database = rewritten.database
     // Stopped before it began, the request has no reply of its own but the attention's: it gets a DONE.

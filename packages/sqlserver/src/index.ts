@@ -47,6 +47,16 @@ export const sqlserver: Source = {
               `The login cannot see which tables ${catalog.hiddenViews === 1 ? '1 view reads' : `${catalog.hiddenViews} views read`} (VIEW DEFINITION): describe shares their columns' fakes only where one table has a column of that name. Their rows are faked by the tables SQL Server names.`,
             ]
           : []),
+        ...(catalog.rowSecurity.length
+          ? [
+              `Row-level security shows the login only the rows its policies allow in ${tables(catalog.rowSecurity)}, which may be none: Sosie's answers leave the rest out. To read them all, the login must be one that the policies let through.`,
+            ]
+          : []),
+        ...(catalog.policiesUnseen
+          ? [
+              'The login cannot see whether row-level security hides rows from it: an empty answer may not mean an empty table. Give it VIEW DEFINITION on the security policies, or on their schema, and Sosie names the tables.',
+            ]
+          : []),
       ],
       serve: (listen, faker) =>
         startEndpoint(listen, catalog.database || target.database, {
@@ -61,6 +71,12 @@ export const sqlserver: Source = {
       async close() {},
     }
   },
+}
+
+/** How many tables, and the first of them by name. */
+function tables(names: string[]): string {
+  const shown = names.slice(0, 5).join(', ')
+  return `${names.length} ${names.length === 1 ? 'table' : 'tables'} (${shown}${names.length > 5 ? ', …' : ''})`
 }
 
 export { analyze, loadParser, parseBatch, literalText } from './guard.js'

@@ -44,6 +44,8 @@ export interface Request {
   sent: (Sent | undefined)[]
   /** The ordinals of the output parameters that are statement handles (sp_prepare's): they pass. */
   handles: Set<number>[]
+  /** The calls that only prepare a statement: the empty result sets they return are its columns, not an answer. */
+  preparing?: Set<number>
 }
 
 export interface ReplyContext {
@@ -52,7 +54,12 @@ export interface ReplyContext {
   maxRows: number
   /** The database the session is in: a table named without one is in it. */
   database: string
+  /** What the client has been told of row-level security, once each: the tables it filters, and UNSEEN. */
+  told: Set<string>
 }
+
+/** In `told`: that Sosie's login cannot see whether there is row-level security. No table has this name. */
+const UNSEEN = ''
 
 export interface Rewritten {
   payload: Buffer
@@ -75,6 +82,8 @@ interface ResultSet {
   shown: Column[]
   started: boolean
   rows: number
+  /** Its one row holds zeros and nulls alone, none of them a column's own: what an aggregate gives of no rows. */
+  nothing: boolean
   capped: boolean
   json: string[]
 }
@@ -126,6 +135,28 @@ export function rewriteReply(payload: Buffer, request: Request, ctx: ReplyContex
     }
   }
 
+  const info = (text: string) => out.push(message({ error: false, number: 50000, state: 1, severity: 0, text, server: SERVER_NAME, proc: '', line: 1 }))
+
+  /**
+   * Row-level security leaves rows out without a word, and no rows would look like the data: said with the first answer
+   * that reads each table it filters. Browse mode names those the guard cannot see, behind a function or a synonym.
+   * Where the login cannot see the policies, said with the first answer that holds nothing, which may be their doing.
+   */
+  const tellFiltered = ({ tables, rows, nothing, json }: ResultSet) => {
+    if (request.preparing?.has(call)) return
+    const behind = (tables ?? []).flatMap((parts) => resolveTable(parts, ctx.catalog, database ?? ctx.database)?.filtered ?? [])
+    const fresh = [...new Set([...(analysis().filtered ?? []), ...behind])].filter((table) => !ctx.told.has(table))
+    for (const table of fresh) ctx.told.add(table)
+    if (fresh.length) {
+      info(`Row-level security shows Sosie's login only the rows its policies allow in ${fresh.join(', ')}, which may be none: this answer, counts included, leaves the rest out.`)
+    }
+    const empty = !json.length && (rows === 0 || (rows === 1 && nothing))
+    if (empty && ctx.catalog.policiesUnseen && !analysis().catalogOnly && !ctx.told.has(UNSEEN)) {
+      ctx.told.add(UNSEEN)
+      info("Sosie's login cannot see whether row-level security hides rows from it: an answer without rows, or a count of 0, does not mean that there are none.")
+    }
+  }
+
   const end = (t: Extract<Token, { kind: 'done' }>) => {
     if (!set) return t.raw
     start()
@@ -139,19 +170,9 @@ export function rewriteReply(payload: Buffer, request: Request, ctx: ReplyContex
       for (const chunk of chunks) out.push(row(set.shown, [{ bytes: Buffer.from(chunk, 'utf16le') }]))
     } else if (set.capped) {
       rows = BigInt(ctx.maxRows)
-      out.push(
-        message({
-          error: false,
-          number: 50000,
-          state: 1,
-          severity: 0,
-          text: `Sosie returned the first ${ctx.maxRows} rows; the rest were cut. Narrow the query, or raise max-rows in sosie.yml.`,
-          server: SERVER_NAME,
-          proc: '',
-          line: 1,
-        }),
-      )
+      info(`Sosie returned the first ${ctx.maxRows} rows; the rest were cut. Narrow the query, or raise max-rows in sosie.yml.`)
     }
+    tellFiltered(set)
     set = undefined
     return t.status & 0x10 ? doneToken(t.status, rows, t.token, t.curcmd) : t.raw
   }
@@ -161,7 +182,7 @@ export function rewriteReply(payload: Buffer, request: Request, ctx: ReplyContex
     switch (t.kind) {
       case 'colmetadata':
         if (t.columns) columns = t.columns
-        set = { columns, visible: [], plans: [], shown: [], started: false, rows: 0, capped: false, json: [] }
+        set = { columns, visible: [], plans: [], shown: [], started: false, rows: 0, nothing: false, capped: false, json: [] }
         break
       case 'tabname':
         if (set) set.tables = t.tables
@@ -185,6 +206,7 @@ export function rewriteReply(payload: Buffer, request: Request, ctx: ReplyContex
           set.capped = true
           break
         }
+        set.nothing = set.rows === 0 && set.visible.every((i, at) => !('field' in plans[at]!) && isNothing(set!.columns[i]!, t.values[i]!))
         set.rows++
         out.push(row(set.shown, set.visible.map((i, at) => fakeValue(set!.columns[i]!, plans[at]!, t.values[i]!, ctx.faker, sent()))))
         break
@@ -228,6 +250,11 @@ export function rewriteReply(payload: Buffer, request: Request, ctx: ReplyContex
     }
   }
   return { payload: Buffer.concat(out), ...(database !== undefined && { database }), handles, columns }
+}
+
+/** NULL, or a zero. */
+function isNothing(column: Column, { bytes }: RawValue): boolean {
+  return bytes === null || Number(textOf(column.type, bytes) || NaN) === 0
 }
 
 /**

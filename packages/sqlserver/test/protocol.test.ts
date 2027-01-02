@@ -183,7 +183,7 @@ describe('a reply as the client gets it', () => {
       row([email, id], [{ bytes: Buffer.from('kim@x.net', 'utf16le') }, { bytes: Buffer.from([7, 0, 0, 0]) }]),
       done(DONE.COUNT, 1),
     ])
-    const rewritten = rewriteReply(payload, { analyses: [analysis], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app' })
+    const rewritten = rewriteReply(payload, { analyses: [analysis], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app', told: new Set() })
     const tokens = [...readTokens(rewritten.payload)]
     expect(tokens.map((t) => t.kind)).toEqual(['colmetadata', 'row', 'done'])
     expect(tokens[0]!.kind === 'colmetadata' && tokens[0]!.columns!.map((c) => c.name)).toEqual(['email'])
@@ -194,7 +194,7 @@ describe('a reply as the client gets it', () => {
     const json = entry('JSON_F52E2B61-18A1-11d1-B105-00805F49916B', nvarchar)
     const shaped = { catalogOnly: false, consts: [], params: new Map(), shapes: [{ targets: ['other' as const], json: true }] }
     const payload = Buffer.concat([colMetadata([json]), row([json], [{ bytes: Buffer.from('[{"id":1},{"id":2},{"id":3}]', 'utf16le') }]), done(DONE.COUNT, 3)])
-    const rewritten = rewriteReply(payload, { analyses: [shaped], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app' })
+    const rewritten = rewriteReply(payload, { analyses: [shaped], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app', told: new Set() })
     expect([...readTokens(rewritten.payload)].find((t) => t.kind === 'done')).toMatchObject({ rows: 3n })
   })
 
@@ -205,7 +205,7 @@ describe('a reply as the client gets it', () => {
     const tabname = Buffer.concat([Buffer.from([TOKEN.TABNAME]), Buffer.from([13, 0, 1, 5, 0]), Buffer.from('users', 'utf16le')])
     const colinfo = Buffer.from([TOKEN.COLINFO, 6, 0, 1, 1, 0, 2, 1, COLINFO.HIDDEN | COLINFO.KEY])
     const reply = (ordered: number[]) => Buffer.concat([colMetadata([email, id]), order(ordered), tabname, colinfo, row([email, id], [{ bytes: Buffer.from('kim@x.net', 'utf16le') }, { bytes: Buffer.from([7, 0, 0, 0]) }]), done(DONE.COUNT, 1)])
-    const orders = (ordered: number[]) => [...readTokens(rewriteReply(reply(ordered), { analyses: [analysis], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app' }).payload)].flatMap((t) => (t.kind === 'order' ? [t.columns] : []))
+    const orders = (ordered: number[]) => [...readTokens(rewriteReply(reply(ordered), { analyses: [analysis], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app', told: new Set() }).payload)].flatMap((t) => (t.kind === 'order' ? [t.columns] : []))
     expect(orders([2, 1])).toEqual([])
     expect(orders([1, 2])).toEqual([[1]])
   })
@@ -223,7 +223,7 @@ describe('a reply as the client gets it', () => {
       row([email], [{ bytes: Buffer.from('kim@x.net', 'utf16le') }]),
       done(DONE.COUNT, 1),
     ])
-    const rewritten = rewriteReply(payload, { analyses: [analysis], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'master' })
+    const rewritten = rewriteReply(payload, { analyses: [analysis], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'master', told: new Set() })
     const value = [...readTokens(rewritten.payload)].find((t) => t.kind === 'row')
     expect(value?.kind === 'row' && value.values[0]!.bytes!.toString('utf16le')).not.toBe('kim@x.net')
   })
@@ -240,8 +240,48 @@ describe('a reply as the client gets it', () => {
       row([n], [{ bytes: Buffer.from([0x40, 0xe2, 0x01, 0x00]) }]),
       done(DONE.COUNT, 1),
     ])
-    const rewritten = rewriteReply(payload, { analyses: [counted], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app' })
+    const rewritten = rewriteReply(payload, { analyses: [counted], sent: [undefined], handles: [new Set()] }, { catalog, faker, maxRows: 100, database: 'app', told: new Set() })
     const value = [...readTokens(rewritten.payload)].find((t) => t.kind === 'row')
     expect(value?.kind === 'row' && value.values[0]!.bytes?.readInt32LE()).not.toBe(123456)
+  })
+
+  describe('row-level security', () => {
+    const told = (tables: string) => `Row-level security shows Sosie's login only the rows its policies allow in ${tables}, which may be none: this answer, counts included, leaves the rest out.`
+    const counting = { catalogOnly: false, consts: [], params: new Map(), shapes: [{ targets: ['count' as const], json: false }] }
+    const count = (n: number) => Buffer.concat([colMetadata([entry('n', int)]), row([entry('n', int)], [{ bytes: Buffer.from([n, 0, 0, 0]) }]), done(DONE.COUNT, 1)])
+    const answer = (payload: Buffer, request: object, ctx: object) => [
+      ...readTokens(rewriteReply(payload, { analyses: [counting], sent: [undefined], handles: [new Set()], ...request }, { catalog, faker, maxRows: 100, database: 'app', told: new Set(), ...ctx }).payload),
+    ]
+    const messages = (tokens: ReturnType<typeof answer>) => tokens.flatMap((t) => (t.kind === 'message' ? [t.text] : []))
+
+    it('says once which tables it filters, before the DONE of the first answer that reads them', () => {
+      const ctx = { told: new Set(['users']) }
+      const request = { analyses: [{ ...counting, filtered: ['users', 'orders', 'pay'] }] }
+      const tokens = answer(count(3), request, ctx)
+      expect(tokens.map((t) => t.kind)).toEqual(['colmetadata', 'row', 'message', 'done'])
+      expect(messages(tokens)).toEqual([told('orders, pay')])
+      expect(messages(answer(count(3), request, ctx))).toEqual([])
+    })
+
+    it('waits for a prepared statement to run: its columns alone are no answer', () => {
+      const ctx = { told: new Set<string>() }
+      const request = { analyses: [{ ...counting, filtered: ['users'] }] }
+      const columns = Buffer.concat([colMetadata([entry('n', int)]), done(DONE.COUNT, 0)])
+      expect(messages(answer(columns, { ...request, preparing: new Set([0]) }, ctx))).toEqual([])
+      expect(messages(answer(count(3), request, ctx))).toEqual([told('users')])
+    })
+
+    it('says that the login cannot see the policies with an answer that holds nothing, and no other', () => {
+      const unseen = { ...catalog, policiesUnseen: true }
+      const says = (payload: Buffer, request = {}) => messages(answer(payload, request, { catalog: unseen })).length
+      expect(says(count(0))).toBe(1)
+      expect(says(Buffer.concat([colMetadata([entry('n', int)]), done(DONE.COUNT, 0)]))).toBe(1)
+      expect(says(count(3))).toBe(0)
+      expect(says(count(0), { analyses: [{ ...counting, catalogOnly: true }] })).toBe(0)
+      // A row of a table, its one column a zero.
+      const tables = Buffer.concat([Buffer.from([TOKEN.TABNAME, 13, 0, 1, 5, 0]), Buffer.from('users', 'utf16le'), Buffer.from([TOKEN.COLINFO, 3, 0, 1, 1, 0])])
+      const email = [entry('email', nvarchar)]
+      expect(says(Buffer.concat([colMetadata(email), tables, row(email, [{ bytes: Buffer.from('0', 'utf16le') }]), done(DONE.COUNT, 1)]))).toBe(0)
+    })
   })
 })

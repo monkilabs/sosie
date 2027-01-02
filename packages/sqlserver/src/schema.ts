@@ -10,7 +10,7 @@ export interface Catalog {
   /** A column by schema, table and column, lowercased: `dbo.users.email`. */
   columns: Map<string, Field>
   /** A table or view by schema and name, lowercased. */
-  relations: Map<string, { entity: Entity; byName: Map<string, Field> }>
+  relations: Map<string, Relation>
   /** The schemas that have a table or view of a name, by its name lowercased. */
   schemasOf: Map<string, string[]>
   /** User-defined functions, by name and by schema.name, lowercased: their code may read rows. */
@@ -19,6 +19,10 @@ export interface Catalog {
   views: number
   /** Views whose tables the login may not see (no VIEW DEFINITION): their columns share a table's fakes only where one table has a column of that name. */
   hiddenViews: number
+  /** The tables whose rows row-level security filters, by entity id: those the login reads, itself or through a view. */
+  rowSecurity: string[]
+  /** Row-level security may filter others, or any: the login may not see its policies, and there may be some. */
+  policiesUnseen: boolean
   /** The login can change data: Sosie refuses writes, but a read-only login is safer. */
   writable: boolean
   /** sysadmin, or db_owner. */
@@ -27,11 +31,20 @@ export interface Catalog {
   azure: boolean
 }
 
+export interface Relation {
+  entity: Entity
+  byName: Map<string, Field>
+  /** The tables it reads whose rows row-level security filters, by entity id: itself, or those of a view. */
+  filtered?: string[]
+}
+
 export interface TableRow {
   schema: string
   name: string
   /** U for a table, V for a view. */
   kind: string
+  /** The login may read it, or a column of it. */
+  readable?: boolean
 }
 
 export interface ColumnRow {
@@ -68,6 +81,7 @@ export interface LoginRow {
   admin: boolean
   writable: boolean
   azure: boolean
+  policiesUnseen?: boolean
 }
 
 export interface CatalogRows {
@@ -77,6 +91,8 @@ export interface CatalogRows {
   unique: KeyRow[]
   references: ReferenceRow[]
   viewUses?: ViewUseRow[]
+  /** The tables an enabled security policy filters. */
+  filters?: { schema: string; table: string }[]
   functions: KeyRow[]
   login: LoginRow
 }
@@ -89,9 +105,14 @@ const MINE = 'o.is_ms_shipped = 0'
 export async function readCatalog(rows: Rows): Promise<Catalog> {
   const s = (v: string | null | undefined) => v ?? ''
   const tables = (
-    await rows(`SELECT s.name AS [schema], o.name AS name, RTRIM(o.type) AS kind FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
+    await rows(`SELECT s.name AS [schema], o.name AS name, RTRIM(o.type) AS kind,
+      CASE WHEN HAS_PERMS_BY_NAME(QUOTENAME(s.name) + '.' + QUOTENAME(o.name), 'OBJECT', 'SELECT') = 1 THEN 1
+        WHEN EXISTS (SELECT 1 FROM sys.columns c WHERE c.object_id = o.object_id
+          AND HAS_PERMS_BY_NAME(QUOTENAME(s.name) + '.' + QUOTENAME(o.name), 'OBJECT', 'SELECT', QUOTENAME(c.name), 'COLUMN') = 1) THEN 1
+        ELSE 0 END AS readable
+      FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
       WHERE o.type IN ('U', 'V') AND ${MINE}`)
-  ).map((r) => ({ schema: s(r.schema), name: s(r.name), kind: s(r.kind) }))
+  ).map((r) => ({ schema: s(r.schema), name: s(r.name), kind: s(r.kind), readable: Number(r.readable) === 1 }))
   const columns = (
     await rows(`SELECT s.name AS [schema], o.name AS [table], c.name AS name, TYPE_NAME(c.system_type_id) AS type, c.max_length AS max_length
       FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
@@ -116,6 +137,14 @@ export async function readCatalog(rows: Rows): Promise<Catalog> {
   const viewUses = (
     await rows('SELECT VIEW_SCHEMA AS [schema], VIEW_NAME AS [view], TABLE_SCHEMA AS table_schema, TABLE_NAME AS [table] FROM INFORMATION_SCHEMA.VIEW_TABLE_USAGE')
   ).map((r) => ({ schema: s(r.schema), view: s(r.view), tableSchema: s(r.table_schema), table: s(r.table) }))
+  // A policy filters what every login reads, its owner and sysadmin among them: only its predicate lets one through. A
+  // BLOCK predicate stops writes, and hides no row.
+  const filters = (
+    await rows(`SELECT DISTINCT s.name AS [schema], o.name AS [table] FROM sys.security_policies p
+      JOIN sys.security_predicates f ON f.object_id = p.object_id AND f.predicate_type_desc = 'FILTER'
+      JOIN sys.objects o ON o.object_id = f.target_object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
+      WHERE p.is_enabled = 1`)
+  ).map((r) => ({ schema: s(r.schema), table: s(r.table) }))
   const functions = (
     await rows(`SELECT s.name AS [schema], o.name AS [column], '' AS [table] FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
       WHERE o.type IN ('FN', 'IF', 'TF', 'FS', 'FT', 'AF') AND ${MINE}`)
@@ -124,7 +153,13 @@ export async function readCatalog(rows: Rows): Promise<Catalog> {
       CAST(IS_SRVROLEMEMBER('sysadmin') AS int) + CAST(ISNULL(IS_ROLEMEMBER('db_owner'), 0) AS int) AS admin,
       HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'INSERT') + HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'UPDATE')
         + HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'DELETE') + HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'ALTER') AS writable,
-      CAST(SERVERPROPERTY('EngineEdition') AS int) AS edition`)
+      CAST(SERVERPROPERTY('EngineEdition') AS int) AS edition,
+      -- A policy shows to a login with VIEW DEFINITION on the database, on its schema or on itself. To one without,
+      -- there may still be none: a filter is an inline table-valued function, and a login that may SELECT in the whole
+      -- database sees each of those.
+      CASE WHEN HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION') = 1 OR EXISTS (SELECT 1 FROM sys.security_policies) THEN 0
+        WHEN HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'SELECT') = 1 AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE type = 'IF') THEN 0
+        ELSE 1 END AS policies_unseen`)
   return buildCatalog({
     tables,
     columns,
@@ -132,6 +167,7 @@ export async function readCatalog(rows: Rows): Promise<Catalog> {
     unique: keys.filter((k) => Number(k.primary) !== 1).map((k) => ({ schema: s(k.schema), table: s(k.table), column: s(k.column) })),
     references,
     viewUses,
+    filters,
     functions,
     login: {
       defaultSchema: s(login?.default_schema) || 'dbo',
@@ -139,9 +175,16 @@ export async function readCatalog(rows: Rows): Promise<Catalog> {
       admin: Number(login?.admin ?? 0) > 0,
       writable: Number(login?.writable ?? 0) > 0,
       azure: Number(login?.edition) === 5,
+      policiesUnseen: Number(login?.policies_unseen ?? 0) > 0,
     },
   })
 }
+
+/** What describe says of a table or a view whose rows do not all reach the login. */
+const UNREADABLE = "Sosie's login may not read this table: a query on it is an error."
+const FILTERED = "Row-level security shows Sosie's login only the rows its policy allows, which may be none: answers, counts included, leave the rest out."
+const filteredView = (tables: string[]) =>
+  `This view reads ${tables.join(', ')}, of which row-level security shows Sosie's login only the rows its policies allow, which may be none: answers, counts included, leave the rest out.`
 
 /** The neutral schema from catalog rows: an entity's id is its table's name in the default schema, schema.table in another. */
 export function buildCatalog(rows: CatalogRows): Catalog {
@@ -163,6 +206,8 @@ export function buildCatalog(rows: CatalogRows): Catalog {
     tables: rows.tables.filter((t) => t.kind !== 'V').length,
     views: rows.tables.filter((t) => t.kind === 'V').length,
     hiddenViews: rows.viewUses ? rows.tables.filter((t) => t.kind === 'V' && !rows.viewUses!.some((u) => u.schema === t.schema && u.view === t.name)).length : 0,
+    rowSecurity: [],
+    policiesUnseen: rows.login.policiesUnseen ?? false,
     writable: rows.login.writable,
     admin: rows.login.admin,
     azure: rows.login.azure,
@@ -179,6 +224,15 @@ export function buildCatalog(rows: CatalogRows): Catalog {
     const holding = used.flatMap((u) => (columnsOf.get(at(u.tableSchema, u.table)) ?? []).filter((c) => c.name.toLowerCase() === column.toLowerCase()))
     return holding.length === 1 ? `${entityId(holding[0]!.schema, holding[0]!.table)}.${holding[0]!.name}` : undefined
   }
+  const filters = new Set((rows.filters ?? []).map((f) => at(f.schema, f.table)))
+  /** The filtered tables a table or a view reads: itself, or those of a view, through the views it reads too. */
+  const filteredIn = (schema: string, name: string, seen = new Set<string>()): string[] => {
+    const key = at(schema, name)
+    if (seen.has(key)) return []
+    seen.add(key)
+    if (filters.has(key)) return [entityId(schema, name)]
+    return (usedBy.get(key) ?? []).flatMap((u) => filteredIn(u.tableSchema, u.table, seen))
+  }
   for (const table of rows.tables) {
     const id = entityId(table.schema, table.name)
     const fields = (columnsOf.get(at(table.schema, table.name)) ?? []).map((c): Field => {
@@ -192,9 +246,16 @@ export function buildCatalog(rows: CatalogRows): Catalog {
         ...(reference && { references: reference }),
       }
     })
-    const entity: Entity = { id, name: table.name, fields }
+    const filtered = table.readable === false ? [] : filteredIn(table.schema, table.name)
+    const note = table.readable === false ? UNREADABLE : filtered.length ? (table.kind === 'V' ? filteredView(filtered) : FILTERED) : undefined
+    const entity: Entity = { id, name: table.name, fields, ...(note && { note }) }
     catalog.schema.entities.push(entity)
-    catalog.relations.set(at(table.schema, table.name), { entity, byName: new Map(fields.map((f) => [f.name.toLowerCase(), f])) })
+    catalog.relations.set(at(table.schema, table.name), {
+      entity,
+      byName: new Map(fields.map((f) => [f.name.toLowerCase(), f])),
+      ...(filtered.length && { filtered }),
+    })
+    for (const name of filtered) if (!catalog.rowSecurity.includes(name)) catalog.rowSecurity.push(name)
     const name = table.name.toLowerCase()
     catalog.schemasOf.set(name, [...(catalog.schemasOf.get(name) ?? []), table.schema.toLowerCase()])
     for (const field of fields) catalog.columns.set(`${at(table.schema, table.name)}.${field.name.toLowerCase()}`, field)
@@ -258,7 +319,7 @@ export function typeOf(type: string, maxLength = 0): FieldType {
  * from table alone to server.database.schema.table. Undefined for a table of another database, a temp table, or a
  * bare name more than one schema has and the default schema does not.
  */
-export function resolveTable(parts: readonly string[], catalog: Catalog, database: string): { entity: Entity; byName: Map<string, Field> } | undefined {
+export function resolveTable(parts: readonly string[], catalog: Catalog, database: string): Relation | undefined {
   const name = parts.at(-1)?.toLowerCase()
   if (!name || name.startsWith('#') || name.startsWith('@')) return undefined
   const db = (parts.length >= 3 ? parts.at(-3)! : database || catalog.database).toLowerCase()

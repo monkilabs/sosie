@@ -34,6 +34,7 @@ export async function startSosie({ rules = '', maxRows = 100, statementTimeout =
     database,
     ca: endpoint.ca,
     warnings: connection.warnings,
+    schema: connection.schema,
     home,
     store,
     /** A connection through Sosie, as any user: Sosie checks no password. */

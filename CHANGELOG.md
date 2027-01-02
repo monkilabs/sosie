@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **SQL Server: row-level security no longer makes a table look empty without a word.** As for Postgres since 0.9.0,
+  Sosie names at start the tables whose rows a security policy filters, the first answer that reads one comes with a
+  message, and `describe` has a note on it and on each view that reads it. To see the policies, Sosie's login needs
+  `GRANT VIEW DEFINITION ON SCHEMA::<the policies' schema>`. Without it, where there may be a policy, Sosie warns at
+  start, and with the first answer that has no rows or counts 0.
+- SQL Server: `describe` notes each table that the login may not read.
+
 ## 0.9.2, 2 January 2027
 
 Connections to MySQL and MongoDB on another machine are encrypted, and `references` holds in sources that learn their
