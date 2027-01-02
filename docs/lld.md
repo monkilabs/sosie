@@ -23,7 +23,7 @@ Current versions as of October 2026.
 | SQL Server source: TDS | Sosie's own, both sides: the server side for clients and the client side upstream, with TDS's TLS (TLS 1.2 inside PRELOGIN packets, or TDS 8's TLS first), about 2,600 lines. The endpoint's certificate is DER that `certificate.ts` writes and `node:crypto` signs |
 | SQL Server source: SQL | The same sqlparser, its T-SQL dialect |
 | MySQL source: SQL | [`@guanmingchiu/sqlparser-ts`](https://github.com/guan404ming/sqlparser-ts) 0.63, pinned: the MySQL dialect of [sqlparser](https://github.com/apache/datafusion-sqlparser-rs) compiled to WebAssembly, which reads executable comments and joins adjacent strings as MySQL does |
-| The plugin | The [Agent Plugins](https://agent-plugins.org) 1.0 format, checked and compiled for each assistant by [OpenCastle](https://github.com/monkilabs/opencastle) 1.12 |
+| The plugin | The [Agent Plugins](https://agent-plugins.org) 1.0 format, checked and compiled for each assistant by [OpenCastle](https://github.com/monkilabs/opencastle) 1.25 |
 | Upstream databases | PostgreSQL 15 to 18, each tested in CI. 19 when it is released (release candidate 1 on 15 October 2026) and the parser supports it. 14 is out: its support ends on 12 November 2026 |
 
 **Why our own endpoint.** The design planned on `pg-gateway`, kept behind one
