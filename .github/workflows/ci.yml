@@ -90,9 +90,9 @@ jobs:
         with:
           node-version: 26
       # Agent Plugins 1.0, and Claude Code's files compiled from it.
-      - run: npx -y opencastle@1.12.8 plugin check plugins/sosie
+      - run: npx -y opencastle@1.25.3 plugin check plugins/sosie
       # The marketplaces of Claude Code, Copilot, Cursor and Codex.
-      - run: npx -y opencastle@1.12.8 plugin index --check --name sosie --owner MonkiLabs
+      - run: npx -y opencastle@1.25.3 plugin index --check --name sosie --owner MonkiLabs
 
   # A release's pull request moves every package to a new version and dates the CHANGELOG's section for it; its merge
   # publishes it, here, once every other job passed on that commit. Any other push releases nothing: the docs, a

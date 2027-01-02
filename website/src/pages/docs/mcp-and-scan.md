@@ -143,6 +143,15 @@ it:
 sosie scan ./transcripts ./logs
 ```
 
+**Before you commit what an assistant wrote.** Notes, fixtures and test data can quote a real value that reached the
+session another way, from a log or a file. Some setups commit such notes on purpose:
+[OpenCastle](https://www.opencastle.dev/), which we make too, keeps what an agent learned in `.opencastle/lessons/` for the
+whole team. Scan them first, by hand or in a pre-commit hook:
+
+```sh
+sosie scan .opencastle/lessons
+```
+
 It compares with the store on the machine Sosie ran on, so it runs where the files and the store both are: the
 developer's machine, or the host where Sosie runs for the team. A CI runner has no store, and nothing to compare with.
 The sample's values are not looked for: its people are made up.
