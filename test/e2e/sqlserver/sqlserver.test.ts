@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { Connection, TYPES } from 'tedious'
+import { Connection, Request, TYPES } from 'tedious'
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest'
 import { canariesIn } from '../canaries.js'
+import { queryTool } from '../../../packages/sqlserver/src/mcp.js'
 import { ask, startSosie, type Answer, type Row } from './sosie.js'
-import { connect } from './database.js'
+import { batch, connect } from './database.js'
 import { PARAM, PROC, writeRpc, type Param } from '../../../packages/sqlserver/src/rpc.js'
 import { allHeaders, Cursor, PACKET } from '../../../packages/sqlserver/src/tds.js'
 import { readTokens } from '../../../packages/sqlserver/src/tokens.js'
@@ -292,6 +293,142 @@ describe.skipIf(!upstream)('SQL Server through Sosie', () => {
       const error = await failure('SELECT COUNT_BIG(*) AS n FROM sys.all_columns a CROSS JOIN sys.all_columns b CROSS JOIN sys.all_columns c', undefined, c)
       expect(error.message).toMatch(/^Timeout: Request failed to complete in 500ms/)
       expect(await rows('SELECT 1 AS one', undefined, c)).toEqual([{ one: 1 }])
+    })
+  })
+
+  describe('row-level security', () => {
+    const name = `sosie_rls_${process.pid}`
+    const filtered = (tables: string) =>
+      `Row-level security shows Sosie's login only the rows its policies allow in ${tables}, which may be none: this answer, counts included, leaves the rest out.`
+    const unseen = "Sosie's login cannot see whether row-level security hides rows from it: an answer without rows, or a count of 0, does not mean that there are none."
+    const at = (login: string) => Object.assign(new URL(login), { pathname: `/${name}` }).href
+    let owner: Connection
+
+    beforeAll(async () => {
+      await batch(truth, `CREATE DATABASE ${name}`)
+      owner = await connect(new URL(at(inject('sqlserverAdmin'))))
+      const reader = decodeURIComponent(new URL(upstream).username)
+      for (const sql of [
+        'CREATE SCHEMA rls',
+        'CREATE SCHEMA hr',
+        'CREATE TABLE documents (id INT PRIMARY KEY, tenant INT); INSERT INTO documents VALUES (1, 1), (2, 2), (3, 2)',
+        'CREATE TABLE hr.pay (id INT PRIMARY KEY, tenant INT); INSERT INTO hr.pay VALUES (1, 2)',
+        'CREATE TABLE countries (id INT PRIMARY KEY, tenant INT); INSERT INTO countries VALUES (1, 2)',
+        'CREATE TABLE archive (id INT PRIMARY KEY, tenant INT); INSERT INTO archive VALUES (1, 2)',
+        'CREATE TABLE inbox (id INT PRIMARY KEY, tenant INT); INSERT INTO inbox VALUES (1, 2)',
+        'CREATE TABLE drafts (id INT)',
+        'CREATE TABLE salaries (id INT, amount INT)',
+        'CREATE FUNCTION rls.mine(@tenant INT) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS ok WHERE @tenant = 1',
+        'CREATE SECURITY POLICY rls.tenants ADD FILTER PREDICATE rls.mine(tenant) ON dbo.documents, ADD FILTER PREDICATE rls.mine(tenant) ON hr.pay WITH (STATE = ON)',
+        // Neither hides a row: one is off, the other stops writes.
+        'CREATE SECURITY POLICY rls.later ADD FILTER PREDICATE rls.mine(tenant) ON dbo.archive WITH (STATE = OFF)',
+        'CREATE SECURITY POLICY rls.writes ADD BLOCK PREDICATE rls.mine(tenant) ON dbo.inbox WITH (STATE = ON)',
+        'CREATE VIEW papers AS SELECT id FROM documents',
+        'CREATE VIEW sheets AS SELECT id FROM papers',
+        'CREATE SYNONYM files FOR dbo.documents',
+        'CREATE FUNCTION all_documents() RETURNS TABLE AS RETURN SELECT id FROM dbo.documents',
+        `CREATE USER ${reader} FOR LOGIN ${reader}; ALTER ROLE db_datareader ADD MEMBER ${reader}; DENY SELECT ON drafts TO ${reader}; DENY SELECT ON salaries(amount) TO ${reader}`,
+      ]) await batch(owner, sql)
+    })
+
+    afterAll(async () => {
+      owner?.close()
+      await batch(truth, `ALTER DATABASE ${name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ${name}`)
+    })
+
+    it('says nothing where there can be none: this login sees every function, and none could be a filter', () => {
+      expect(sosie.warnings).toEqual([])
+    })
+
+    it('says that its login cannot see the policies, at start and with an answer that holds nothing', async () => {
+      const blind = await startSosie({ upstream: at(upstream) })
+      try {
+        expect(blind.warnings).toEqual([expect.stringMatching(/^The login cannot see whether row-level security hides rows from it: .*VIEW DEFINITION/)])
+        const c = await blind.client()
+        for (const sql of ['SELECT * FROM documents', 'SELECT COUNT(*) AS n FROM countries', "SELECT name FROM sys.tables WHERE name = 'none'"]) {
+          expect((await ask(c, sql)).infos, sql).toEqual([])
+        }
+        const counted = await ask(c, 'SELECT COUNT(*) AS n, MAX(id) AS last FROM hr.pay')
+        expect(counted).toMatchObject({ sets: [[{ n: 0, last: null }]], infos: [unseen] })
+        // Once for each client.
+        expect((await ask(c, 'SELECT * FROM hr.pay')).infos).toEqual([])
+        expect((await ask(await blind.client(), 'SELECT * FROM hr.pay')).infos).toEqual([unseen])
+      } finally {
+        await blind.close()
+      }
+    })
+
+    it('names the tables it filters, where the login may see the policies: at start, in describe and with the first answer', async () => {
+      await batch(owner, `GRANT VIEW DEFINITION ON SCHEMA::rls TO ${decodeURIComponent(new URL(upstream).username)}`)
+      const told = await startSosie({ upstream: at(upstream) })
+      try {
+        expect(told.warnings).toHaveLength(1)
+        expect(told.warnings[0]).toMatch(/^Row-level security shows the login only the rows its policies allow in 2 tables \((documents, hr\.pay|hr\.pay, documents)\), which may be none/)
+        const note = (id: string) => told.schema.entities.find((e) => e.id === id)?.note
+        expect(note('documents')).toMatch(/^Row-level security shows Sosie's login only the rows its policy allows/)
+        expect(note('hr.pay')).toBe(note('documents'))
+        expect(note('papers')).toMatch(/^This view reads documents, of which row-level security/)
+        expect(note('sheets')).toBe(note('papers'))
+        for (const id of ['countries', 'archive', 'inbox', 'salaries']) expect(note(id), id).toBeUndefined()
+
+        const c = await told.client()
+        const infos = async (sql: string, params?: Parameters<typeof ask>[2], client = c) => {
+          const answer = await ask(client, sql, params)
+          expect(answer.error, sql).toBeUndefined()
+          return answer.infos
+        }
+        expect(await infos('SELECT * FROM countries')).toEqual([])
+        expect(await ask(c, 'SELECT COUNT(*) AS n FROM documents')).toMatchObject({ sets: [[{ n: 1 }]], infos: [filtered('documents')] })
+        expect(await infos('SELECT d.id FROM documents d JOIN hr.pay p ON p.id = d.id WHERE d.id = @id', [['id', TYPES.Int, 1]])).toEqual([filtered('hr.pay')])
+        expect(await infos('SELECT * FROM documents; SELECT * FROM hr.pay')).toEqual([])
+        // Through what else reads the table: a view's view, a synonym, a function.
+        for (const sql of ['SELECT COUNT(*) AS n FROM sheets', 'SELECT id FROM files', 'SELECT id FROM all_documents()']) {
+          expect(await infos(sql, [], await told.client()), sql).toEqual([filtered('documents')])
+        }
+        const answer = await queryTool.run({ sql: 'SELECT id FROM hr.pay' }, { address: told.address } as never)
+        expect(answer).toEqual({ rows: [], rowCount: 0, notes: [filtered('hr.pay')] })
+      } finally {
+        await told.close()
+      }
+    })
+
+    it('says it when a prepared statement runs, not when it is prepared', async () => {
+      const told = await startSosie({ upstream: at(upstream) })
+      try {
+        const c = await told.client()
+        const infos: string[] = []
+        c.on('infoMessage', (info) => infos.push(info.message))
+        const request = new Request('SELECT id FROM documents WHERE id > @id', () => {})
+        request.addParameter('id', TYPES.Int)
+        const ended = () => new Promise<void>((resolve, reject) => {
+          request.once('requestCompleted', () => resolve())
+          request.once('error', reject)
+        })
+        const prepared = new Promise((resolve) => request.once('prepared', resolve))
+        c.prepare(request)
+        await prepared
+        expect(infos).toEqual([])
+        for (let run = 0; run < 2; run++) {
+          const done = ended()
+          c.execute(request, { id: 0 })
+          await done
+          expect(infos).toEqual([filtered('documents')])
+        }
+      } finally {
+        await told.close()
+      }
+    })
+
+    it('filters what sa reads too, and describes a table the login may not read', async () => {
+      const all = await startSosie({ upstream: at(inject('sqlserverAdmin')) })
+      expect(all.warnings).toEqual([expect.stringContaining('sysadmin'), expect.stringContaining('2 tables')])
+      await all.close()
+      // A table the login is denied shows to one that may see the whole schema.
+      await batch(owner, `GRANT VIEW DEFINITION TO ${decodeURIComponent(new URL(upstream).username)}`)
+      const reading = await startSosie({ upstream: at(upstream) })
+      expect(reading.schema.entities.find((e) => e.id === 'drafts')?.note).toBe("Sosie's login may not read this table: a query on it is an error.")
+      expect(reading.schema.entities.find((e) => e.id === 'salaries')?.note).toBeUndefined()
+      await reading.close()
     })
   })
 

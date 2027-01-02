@@ -1596,6 +1596,22 @@ fakes where one table it reads (`INFORMATION_SCHEMA.VIEW_TABLE_USAGE`) has a col
 default schema, `schema.table` in another. `HAS_PERMS_BY_NAME`, `IS_SRVROLEMEMBER('sysadmin')` and
 `IS_ROLEMEMBER('db_owner')` say whether to warn.
 
+Row-level security leaves rows out without a word. The tables an enabled policy filters (`sys.security_policies`,
+`sys.security_predicates`; a BLOCK predicate only stops writes) are named at start, in `describe` by their entity's
+`note`, and to the client by an INFO before the DONE of its session's first answer that reads each: as the guard finds
+them, in views and the views those read, and as browse mode names them, behind a function or a synonym. A call that only
+prepares a statement (`sp_prepare`) returns its columns with no rows, and says nothing. A policy filters what every
+login reads, sysadmin and the owner among them, unless its predicate lets one through: which rows that leaves, or
+whether any, the catalog does not say, so the words are the same for some and for none. `describe` also notes a table
+the login may not `SELECT` from, nor from a column of it: `VIEW DEFINITION` shows it one.
+
+A login sees a policy with `VIEW DEFINITION` on the database, on the policy's schema or on the policy; `db_datareader`
+has none, nor does 2022's `VIEW SECURITY DEFINITION` do. Without it, no policy in the catalog may mean that there is
+one. A filter is always an inline table-valued function, and a login that may `SELECT` in the whole database sees each
+of those: where there is none, there is no policy, and Sosie says nothing. Otherwise it warns at start, and says so once
+in a session, with the first answer that holds nothing: no rows, or one of computed zeros and nulls, as an aggregate
+gives of no rows.
+
 ### Guard
 
 A batch is parsed by sqlparser's T-SQL dialect. T-SQL needs no semicolon between statements and sqlparser reads none
@@ -1692,6 +1708,8 @@ is (routing, a mirror's partner, the DTC's address) or what only Sosie negotiate
 - A table named without its schema, where two schemas have one of that name, is read in the login's default schema,
   which is SQL Server's own reading of a query's name but may not be a view's.
 - `FOR JSON` fakes its values by their type, not their column.
+- A count through a function or a synonym (`SELECT COUNT(*) FROM files`) names no table, to the guard or in browse mode:
+  the client is not told that row-level security filters what it reads. The terminal and `describe` name the table.
 - Azure SQL is not tried: browse mode's place there is still to see.
 - T-SQL sqlparser does not read is refused: `DELETE` without `FROM`, `WHILE`, `SAVE TRANSACTION`, `MERGE` with some
   clauses. Strict TDS 8 upstream needs the server's own certificate set up for it.
@@ -2151,7 +2169,9 @@ source learns. Format domains make a person's email the same fake from the datab
   through Sosie (batches, `sp_executesql`, prepared statements, transactions, a reset, a cancel at its own time limit,
   TLS 1.2, TDS 8 with the CA trusted, and no TLS), and Sosie's own TDS client sends what SqlClient does (a prepared
   statement run again, asking for no metadata); the built CLI starts in front of it, its `query` tool reading through
-  that. Every answer and error is searched for each canary. CI runs SQL Server 2019, 2022 and 2025. ODBC Driver 18
+  that. Row-level security has a database of its own, its policies on, off and only blocking writes, read by a login that
+  cannot see them, by one that can and by `sa`. Every answer and error is searched for each canary. CI runs SQL Server
+  2019, 2022 and 2025. ODBC Driver 18
   (`sqlcmd`), JDBC 13.6 and SqlClient 7.1 were checked by hand: metadata, prepared statements run twice, parameters
   turned back, transactions, a pool's reset, and a timeout's cancel followed by the next query.
 - **SQL Server's session, without SQL Server.** In `packages/sqlserver/test/session.test.ts`, a stand-in server

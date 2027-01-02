@@ -49,7 +49,7 @@ it allows browse mode (below) is still to see.
 ## A read-only login
 
 SQL Server has no read-only session. Sosie's guard refuses every write it reads, and the login is the layer under it:
-give it `db_datareader`, and nothing else.
+give it `db_datareader`, and nothing else, unless the database has row-level security (below).
 
 ```sql
 CREATE LOGIN sosie_reader WITH PASSWORD = '…';
@@ -58,9 +58,38 @@ CREATE USER sosie_reader FOR LOGIN sosie_reader;
 ALTER ROLE db_datareader ADD MEMBER sosie_reader;
 ```
 
-Sosie warns when its login is `sysadmin` or `db_owner`, or can change data. Without `VIEW DEFINITION`, a reader cannot
-see which tables a view reads, and Sosie says so: `describe` then shares a view's columns' fakes only where one table
-has a column of that name. Its rows are faked by their tables all the same, as SQL Server names them.
+Sosie warns when its login is `sysadmin` or `db_owner`, or can change data. Where the login cannot see which tables a
+view reads, as one that may read only some tables cannot, Sosie says so: `describe` then shares a view's columns' fakes
+only where one table has a column of that name. Its rows are faked by their tables all the same, as SQL Server names
+them.
+
+> **Row-level security.** A security policy shows a login only the rows its filter allows, and SQL Server says nothing
+> of the rest: a table can look empty that is not. Policies apply to every login, `sa` and the owner too. `db_datareader`
+> alone cannot see them, so let Sosie's login see the schema they are in:
+>
+> ```sql
+> GRANT VIEW DEFINITION ON SCHEMA::rls TO sosie_reader;
+> ```
+>
+> Sosie then says at start which tables they filter:
+>
+> ```
+>   ! app: Row-level security shows the login only the rows its policies allow in 2 tables (documents, pay), which may
+>     be none: Sosie's answers leave the rest out. To read them all, the login must be one that the policies let through.
+> ```
+>
+> Whoever asks is told as well: the first answer that reads such a table comes with a message, and `describe` has a note
+> on it, and on each view that reads it. SQL Server does not say how many rows a policy hides, so Sosie says this also
+> where it hides none.
+>
+> Without that grant, Sosie warns at start that it cannot tell, where the database may have a policy, and says so with
+> the first answer that has no rows or counts 0.
+>
+> A policy that compares a row with `SESSION_CONTEXT` shows Sosie no rows, as Sosie runs no `sp_set_session_context`.
+> To read them, let the login through in the policy's function: `… OR USER_NAME() = 'sosie_reader'`.
+>
+> `VIEW DEFINITION` on the whole database works too, but it also shows whoever asks Sosie the text of every procedure,
+> trigger and view, with any value written in it.
 
 ## TLS
 

@@ -28,6 +28,33 @@ export const catalog = buildCatalog({
   login: { defaultSchema: 'dbo', database: 'app', admin: false, writable: false, azure: false },
 })
 
+/** As above, with a table row-level security filters, one the login may not read, and views over the first. */
+const filtering = buildCatalog({
+  tables: [
+    { schema: 'dbo', name: 'Documents', kind: 'U', readable: true },
+    { schema: 'hr', name: 'pay', kind: 'U', readable: true },
+    { schema: 'dbo', name: 'countries', kind: 'U', readable: true },
+    { schema: 'dbo', name: 'drafts', kind: 'U', readable: false },
+    { schema: 'dbo', name: 'papers', kind: 'V', readable: true },
+    { schema: 'dbo', name: 'sheets', kind: 'V', readable: true },
+    { schema: 'dbo', name: 'draft_titles', kind: 'V', readable: true },
+  ],
+  columns: [],
+  primary: [],
+  unique: [],
+  references: [],
+  viewUses: [
+    { schema: 'dbo', view: 'papers', tableSchema: 'dbo', table: 'Documents' },
+    { schema: 'dbo', view: 'papers', tableSchema: 'dbo', table: 'countries' },
+    { schema: 'dbo', view: 'sheets', tableSchema: 'dbo', table: 'papers' },
+    { schema: 'dbo', view: 'sheets', tableSchema: 'hr', table: 'pay' },
+    { schema: 'dbo', view: 'draft_titles', tableSchema: 'dbo', table: 'drafts' },
+  ],
+  filters: [{ schema: 'dbo', table: 'Documents' }, { schema: 'hr', table: 'pay' }, { schema: 'dbo', table: 'drafts' }],
+  functions: [],
+  login: { defaultSchema: 'dbo', database: 'app', admin: false, writable: false, azure: false },
+})
+
 const check = (sql: string) => analyze(parseBatch(sql), sql, catalog, 'app', { maxRows: 1000 })
 const near = (sql: string) => check(sql).consts.map((c) => [c.value, c.near === 'catalog' ? 'catalog' : c.near?.id])
 
@@ -254,5 +281,37 @@ describe('the catalog, as drivers read it', () => {
   it('fills a table variable from nothing but a catalog procedure', () => {
     expect(check('DECLARE @r TABLE(a int); INSERT INTO @r EXEC dbo.anything').refusal?.number).toBe(50000)
     expect(check('DECLARE @r TABLE(a int); INSERT INTO @r SELECT id FROM users').refusal?.number).toBe(3906)
+  })
+})
+
+describe('row-level security', () => {
+  const filtered = (sql: string) => analyze(parseBatch(sql), sql, filtering, 'app', { maxRows: 1000 }).filtered
+  const note = (id: string) => filtering.schema.entities.find((e) => e.id === id)?.note
+
+  it.each([
+    ['SELECT COUNT(*) FROM documents', ['Documents']],
+    ['SELECT 1 FROM [dbo].[DOCUMENTS] d JOIN hr.pay p ON p.id = d.id', ['Documents', 'hr.pay']],
+    ['SELECT * FROM countries WHERE id IN (SELECT id FROM hr.pay)', ['hr.pay']],
+    ['WITH d AS (SELECT * FROM documents) SELECT * FROM d', ['Documents']],
+    ['SELECT * FROM papers', ['Documents']],
+    ['SELECT * FROM sheets', ['Documents', 'hr.pay']],
+    ['SELECT * FROM countries; SELECT * FROM documents', ['Documents']],
+    ['WITH documents AS (SELECT 1 AS id) SELECT * FROM documents', undefined],
+    ['SELECT * FROM other.dbo.documents', undefined],
+    ['SELECT * FROM countries', undefined],
+  ])('finds the tables it filters in %s', (sql, tables) => {
+    expect(filtered(sql)).toEqual(tables)
+  })
+
+  it('notes them for describe, a view by the tables behind it, and a table the login may not read', () => {
+    expect(note('Documents')).toMatch(/^Row-level security shows Sosie's login only the rows its policy allows/)
+    expect(note('papers')).toMatch(/^This view reads Documents, of which/)
+    expect(note('sheets')).toMatch(/^This view reads Documents, hr\.pay, of which/)
+    expect(note('drafts')).toMatch(/may not read this table/)
+    expect(note('countries')).toBeUndefined()
+  })
+
+  it('names at start each table the login reads, through a view alone too', () => {
+    expect(filtering.rowSecurity).toEqual(['Documents', 'hr.pay', 'drafts'])
   })
 })

@@ -187,6 +187,8 @@ export interface Analysis {
   consts: ConstRef[]
   /** Parameters and variables (@name, lowercased) compared with a column, and what each is compared with. */
   params: Map<string, Near>
+  /** Tables the batch reads, itself or through a view, whose rows row-level security filters. */
+  filtered?: string[]
   /** The result sets the batch gives, in order; undefined where Sosie cannot tell how many (a procedure's). */
   shapes?: Shape[]
 }
@@ -300,6 +302,7 @@ class Analyzer {
   #data = false
   readonly #consts: ConstRef[] = []
   readonly #params = new Map<string, Near>()
+  readonly #filtered = new Set<string>()
   #shapes: Shape[] | undefined = []
   /** Table variables a catalog procedure filled: what they hold is the schema. */
   readonly #catalogVariables = new Set<string>()
@@ -325,6 +328,7 @@ class Analyzer {
       catalogOnly: !this.#data,
       consts: this.#consts,
       params: this.#params,
+      ...(this.#filtered.size && { filtered: [...this.#filtered] }),
       ...(this.#shapes && { shapes: this.#shapes }),
     }
   }
@@ -559,6 +563,7 @@ class Analyzer {
       // to say, and a USE in a branch that never runs, or one that fails, leaves it where it was.
       this.#data = true
       const known = name.startsWith('#') || db !== this.catalog.database.toLowerCase() ? undefined : this.#known(schema, name)
+      for (const table of known?.filtered ?? []) this.#filtered.add(table)
       scope.relations.push({ alias, ...(known && { byName: known.byName }) })
       return
     }
